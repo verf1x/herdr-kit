@@ -6,8 +6,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
 
 const assets = new Map();
-for (const name of ["index.html","app.js","style.css","sw.js","app.webmanifest","192.png","512.png","lang.js","ru.js","locale.js"]) {
-  const dir = ["lang.js","ru.js","locale.js"].includes(name) ? "../herdr/mods/kit/" : "./";
+for (const name of ["index.html","app.js","style.css","sw.js","app.webmanifest","192.png","512.png","model.js","lang.js","ru.js","locale.js"]) {
+  const dir = ["model.js","lang.js","ru.js","locale.js"].includes(name) ? "../herdr/mods/kit/" : "./";
   assets.set("/" + name, readFileSync(new URL(dir + name, import.meta.url)));
 }
 const types = {html:"text/html",js:"text/javascript",css:"text/css",webmanifest:"application/manifest+json",png:"image/png"};

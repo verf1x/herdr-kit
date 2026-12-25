@@ -1,3 +1,4 @@
+import { ago, badges, base } from "./model.js";
 import { T, speak } from "./lang.js";
 speak(navigator.language.split("-")[0]);
 document.documentElement.lang = navigator.language;
@@ -11,15 +12,67 @@ const el = (name,text,cls="") => {
   return x;
 };
 $("label").textContent = T("Access key from your computer");
-$("#login button").textContent = T("Connect");
+const paths = {
+  logo:"M4 5v14M20 5v14M4 14l16-4M9 4v5m6 6v5",
+  settings:"M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0m8 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  back:"M15 5l-7 7 7 7", close:"M6 6l12 12M6 18 18 6", send:"M12 19V5m-6 6 6-6 6 6",
+  stop:"M6 6h12v12H6z", new:"M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M10 14l1-4 7-7 3 3-7 7z",
+  search:"M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0",
+  key:"M14 13a5.5 5.5 0 1 0-3-3L3 18v3h4v-3h3z",
+  eye:"M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  done:"M5 12l5 5L20 6", working:"M12 3a9 9 0 1 1-8 5",
+  blocked:"M8 7a4 4 0 1 1 6 3.5Q12 12 12 15M12 19v.5",failed:"M12 4v11m0 4v.5",
+  tool:"M4 6l6 6-6 6m9 0h7",logout:"M10 4H4v16h6M10 12h11m-5-5 5 5-5 5"
+};
+function icon(name,size=20) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns,"svg"), line = document.createElementNS(ns,"path");
+  for (const [k,v] of Object.entries({viewBox:"0 0 24 24",width:size,height:size,fill:"none",stroke:"currentColor","stroke-linecap":"round","stroke-linejoin":"round","stroke-width":name==="logo"?2.5:1.75,"aria-hidden":true})) svg.setAttribute(k,v);
+  line.setAttribute("d",paths[name]);
+  svg.append(line);
+  return svg;
+}
+for (const node of document.querySelectorAll("[data-icon]")) node.append(icon(node.dataset.icon));
+const dialog = $("dialog"), system = matchMedia("(prefers-color-scheme: dark)");
+const themes = {auto:T("System theme"),graphite:"Graphite",paper:"Paper",mocha:"Catppuccin Mocha"};
+function applyTheme() {
+  const selected = localStorage.getItem("theme") || "auto";
+  document.documentElement.dataset.theme = selected === "auto" ? system.matches ? "graphite" : "paper" : selected;
+  $("meta[name=theme-color]").content = getComputedStyle(document.documentElement).getPropertyValue("--chrome").trim();
+  $("#themes").replaceChildren(...Object.entries(themes).map(([id,name])=>{
+    const button = el("button",name), sample = el("span","","sample "+id);
+    sample.dataset.theme = id;
+    button.prepend(sample);
+    button.setAttribute("aria-pressed",id===selected);
+    if (id===selected) button.append(icon("done"));
+    button.onclick = () => { localStorage.setItem("theme",id); applyTheme(); dialog.close(); };
+    return button;
+  }));
+}
+system.onchange = applyTheme;
+applyTheme();
+$("h2").textContent = T("Theme");
+$("#settings").ariaLabel = T("Settings");
+$("#settings").onclick = () => dialog.showModal();
+$("#close").ariaLabel = T("Close");
+$("#close").onclick = () => dialog.close();
+dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
+$("#reveal").ariaLabel = T("Show key");
+$("#reveal").onclick = () => {
+  const hidden = $("#key").type === "password";
+  $("#key").type = hidden ? "text" : "password";
+  $("#reveal").ariaLabel = hidden ? T("Hide key") : T("Show key");
+};
+$("#login .primary").textContent = T("Connect");
 $("#logout").textContent = T("Sign out");
+$("#logout").prepend(icon("logout"));
 $("#home h1").textContent = T("Threads");
 $("#search").placeholder = T("Search");
 $("#more").textContent = T("Earlier messages");
-$("#create").textContent = T("New thread");
-$("#stop").textContent = T("Stop");
+$("#create").ariaLabel = T("New thread");
+$("#stop").ariaLabel = T("Stop");
 $("textarea").placeholder = T("Message");
-$("#compose button").textContent = T("Send");
+$("#compose .primary").ariaLabel = T("Send");
 $("#back").ariaLabel = T("Threads");
 const chats = new Map(), pending = new Map(), drafts = new Map(), items = new Map();
 let socket, retry, seq = 0, current, ready, limit, loaded, question;
@@ -29,13 +82,36 @@ function call(op,fields={},done=()=>{}) {
   socket.send(JSON.stringify({id:seq,op,chat:current,...fields}));
 }
 const status = c => c.status === "working" ? T("Working") : c.status === "blocked" ? T("Needs a reply") : T("Idle");
-const title = c => c.title || c.project || T("New thread");
+const project = c => (c.project || c.cwd || "").replaceAll("\\","/");
+const title = c => c.title || T("New thread");
+const active = c => c.status === "working" || c.jobs?.length;
+let filter = 0;
+const filters = [T("All"),T("Active"),T("Awaiting reply")].map((name,i)=>{
+  const button = el("button",name);
+  button.onclick = () => { filter = i; list(); };
+  $("#filters").append(button);
+  return button;
+});
 function list() {
-  const query = $("#search").value.toLowerCase();
-  const rows = [...chats.values()].filter(c => c.open && [title(c),c.agent,c.project].join(" ").toLowerCase().includes(query));
+  const query = $("#search").value.trim().toLowerCase();
+  const open = [...chats.values()].filter(c => c.open);
+  const projects = badges([],open.map(project));
+  const rows = open.filter(c => (!filter || (filter===1 ? active(c) : c.status==="blocked")) &&
+    [title(c),c.agent,base(project(c)),c.line].join(" ").toLowerCase().includes(query));
+  $("#count").textContent = rows.length;
+  filters.forEach((b,i)=>b.setAttribute("aria-pressed",filter===i));
   $("nav").replaceChildren(...rows.sort((a,b)=>b.open-a.open).map(c => {
-    const row = el("button","");
-    row.append(el("strong",title(c)),el("small",[c.project,c.agent,status(c)].filter(Boolean).join(" · "),c.status));
+    const row = el("button",""), meta = el("div","","meta"), badge = projects.get(project(c));
+    meta.append(el("b",badge.text,"h"+badge.hue),el("span",base(project(c))+"  ·  "+c.agent),el("time",ago(c.updated||c.open,Date.now())));
+    const state = c.status==="blocked" ? "blocked" : active(c) ? "working" : c.end==="error" ? "failed" : c.end==="ok" ? "done" : "";
+    if (state) {
+      const mark = icon(state,17);
+      mark.classList.add(state);
+      meta.append(mark);
+      row.ariaLabel = [base(project(c)),title(c),({working:T("Working"),blocked:T("Needs a reply"),failed:T("Error"),done:T("Done")})[state],c.line].filter(Boolean).join(", ");
+    }
+    row.append(meta,el("strong",title(c)));
+    if (c.line) row.append(el("span",c.line,"preview"));
     row.onclick = () => { history.pushState({chat:c.id},""); select(c.id); };
     return row;
   }));
@@ -61,14 +137,29 @@ function select(id) {
   else list();
   controls();
 }
+function composer() {
+  const field = $("textarea");
+  $("#compose .primary").disabled = !ready || !loaded || !field.value.trim() || field.readOnly;
+  if (!CSS.supports("field-sizing","content")) {
+    field.rows = 1;
+    field.rows = Math.min(7,Math.max(1,Math.round(field.scrollHeight/parseFloat(getComputedStyle(field).lineHeight))));
+  }
+}
+$("textarea").oninput = composer;
 function controls() {
+  $("#brand").hidden = !!current;
+  $("#create").hidden = !current;
+  $("#create").disabled = !ready || !loaded;
   const c = chats.get(current);
   $("#title").textContent = c ? title(c) : "Herdr Kit";
   $("#status").textContent = !ready ? T("No connection") : c ? c.agent+" · "+status(c) : "";
   $("#stop").hidden = !c || c.status === "idle";
   $("textarea").disabled = !ready || !loaded;
   for (const button of document.querySelectorAll("footer button")) button.disabled = !ready || !loaded;
-  $("#compose").hidden = !!c?.asks?.length;
+  $("#model").textContent = c ? [base(project(c)),c.actual_model || c.model || c.agent].join("  ·  ") : "";
+  $("textarea").hidden = !!c?.asks?.length;
+  $("#compose .primary").hidden = !!c?.asks?.length;
+  composer();
 }
 function ask(a) {
   if (question === a?.id) return;
@@ -132,7 +223,19 @@ function update(d) {
   const nodes = [];
   for (const i of items.values()) {
     const body = i.text || i.tool?.title || i.files?.map(f=>f.name).join(", ");
-    if (body) nodes.push(el("p",body,i.kind));
+    if (!body) continue;
+    const node = el("p",body,i.kind);
+    if (i.kind === "tool") node.prepend(icon("tool",16));
+    if (i.kind === "text") {
+      node.replaceChildren();
+      for (const part of body.split(/(\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*)/g)) {
+        if (part.startsWith("\x60\x60\x60") && part.endsWith("\x60\x60\x60")) node.append(el("pre",part.slice(3,-3).replace(/^[\w+-]*\n/,"")));
+        else if (part.length>2 && part.startsWith("\x60") && part.endsWith("\x60")) node.append(el("code",part.slice(1,-1)));
+        else if (part.length>4 && part.startsWith("**") && part.endsWith("**")) node.append(el("b",part.slice(2,-2)));
+        else node.append(part);
+      }
+    }
+    nodes.push(node);
   }
   for (const q of c.queue || []) nodes.push(el("p",T("Queued")+ " · "+q.text,"queue"));
   $("article").replaceChildren(...nodes);
@@ -169,6 +272,7 @@ function connect(key) {
         pending.delete(m.id);
         $("#error").textContent = m.ok ? "" : m.error || T("Request failed");
         if (m.ok) done(m.data);
+        composer();
       }
     }
   };
@@ -181,6 +285,9 @@ function connect(key) {
     if (e.code === 4001) {
       localStorage.removeItem("key");
       $("#login").hidden = false;
+      $("#brand").hidden = false;
+      $("#create").hidden = true;
+      $("#title").textContent = "Herdr Kit";
       for (const s of ["#logout","#back","main","#home","footer"]) $(s).hidden = true;
       $("#error").textContent = T("Check the access key");
     } else retry = setTimeout(()=>connect(key),3000);
@@ -202,6 +309,7 @@ $("#compose").onsubmit = e => {
   const input = $("textarea"), text = input.value, id = current;
   if (!ready || !text.trim() || input.readOnly) return;
   input.readOnly = true;
+  composer();
   call("chat.send",{text},()=>{
     if (current === id && input.value === text) input.value = "";
     drafts.delete(id);

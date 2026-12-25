@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+The phone app follows the system theme and offers Graphite, Paper and Catppuccin Mocha. Filter threads by activity or pending questions and search the latest replies.
+
 Open threads, send messages and answer agent questions from a phone with the [web app](docs/mobile.md).
 
 Native Windows runs the engine, PowerShell terminals and updates without WSL. Windows x64 and ARM64 packages use ZIP.

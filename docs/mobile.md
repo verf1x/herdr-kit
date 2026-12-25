@@ -4,6 +4,12 @@ English · [Русский](mobile.ru.md)
 
 The phone shows open chats, streams answers and lets you send messages, answer questions and stop work. Open a chat and tap **New thread** to use the same folder and agent. Start the first chat on the computer. Files, terminals and changes stay on the desktop.
 
+## Appearance
+
+The app follows the phone's appearance, with Paper in light mode and Graphite in dark mode. Tap the sliders at the top right to keep either theme or choose Catppuccin Mocha. The choice stays on this device.
+
+The thread list shows the project, agent, time and last reply. Search also matches the reply. Use **Active** to see work in progress or **Awaiting reply** to find questions.
+
 ## Connect through your VPS
 
 Keep the computer awake with Herdr Kit running. Use a trusted VPS with HTTPS and SSH key access. The VPS terminates TLS and can see messages and the access key. Anyone with the key can give your agents instructions. Use a separate web origin for Kit.
