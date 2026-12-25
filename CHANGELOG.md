@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+On your phone, tap the model below the message field to change reasoning effort and response speed for this thread.
+
 Right-click a chat attachment to open it beside the conversation. You can also copy the file or its path. On Windows, right-click a picture in the expanded view or the side panel to copy the image. The folder button selects the file in Explorer.
 
 Choose the agent's model from your phone. The attachment limit is now 25 MB per message, up from 5 MB. Uploads show progress.
