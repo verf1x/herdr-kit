@@ -3,6 +3,30 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocket, WebSocketServer } from "ws";
 import { request, createBridge } from "./server.js";
+import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { desktopTheme, followDesktop } from "./desktop.js";
+
+test("the active layout follows the picker, appearance and palette edits",async t=>{
+  const home = await mkdtemp(join(tmpdir(),"kit-colors-"));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  const put = (path,value)=>writeFile(join(home,path+".json"),JSON.stringify(value));
+  await mkdir(join(home,"layouts",".state"),{recursive:true});
+  await mkdir(join(home,"themes"));
+  await put("shared",{layout:"shop"});
+  await put("settings",{appearance:"dark",theme:"graphite"});
+  await put("layouts/shop",{colors:{accent:"#abcdef"}});
+  await put("layouts/.state/shop",{theme:{dark:"night",light:"paper"},file:{}});
+  await put("themes/night",{background:"#000000",foreground:"#eeeeee",colors:{chrome:"#010203",accent:"#ffffff",solid:"url(site)",extra:"secret"}});
+  assert.deepEqual(await desktopTheme(home),{base:"graphite",colors:{chrome:"#010203",surface:"#000000",fg:"#eeeeee",accent:"#abcdef"}});
+  await put("themes/night",{colors:{chrome:"#234567"}});
+  assert.equal((await desktopTheme(home)).colors.chrome,"#234567");
+  await put("settings",{appearance:"light"});
+  assert.equal((await desktopTheme(home)).base,"paper");
+  await put("shared",{layout:"../site"});
+  assert.equal(await desktopTheme(home),null);
+});
 
 test("only chat operations and known projects",()=>{
   const chats = new Map([["a",{open:1,cwd:"shop",agent:"example"}]]);
@@ -26,7 +50,9 @@ test("origin and key precede engine access", {timeout:5000}, async t=>{
     });
   });
   const origin = "https://shop.example";
-  const server = createBridge(origin,Buffer.from("key"),()=>({port:engine.address().port,token:"private"}));
+  let base = "graphite", reads = 0;
+  const follow = followDesktop(async()=>{ reads++; return {base}; },20);
+  const server = createBridge(origin,Buffer.from("key"),()=>({port:engine.address().port,token:"private"}),follow);
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   t.after(()=>{server.close();engine.close();});
@@ -37,9 +63,17 @@ test("origin and key precede engine access", {timeout:5000}, async t=>{
   bad.send("bad");
   assert.equal((await once(bad,"close"))[0],4001);
   assert.equal(connections,0);
+  assert.equal(reads,0);
   const good = dial(origin);
   await once(good,"open");
   good.send("key");
+  const frames = [];
+  good.on("message",raw=>frames.push(JSON.parse(raw)[0]));
   assert.deepEqual(JSON.parse((await once(good,"message"))[0]),[{id:0,ok:true,data:[]}]);
+  while (frames.length<2) await once(good,"message");
+  assert.deepEqual(frames[1],{ev:"desktop.theme",data:{base:"graphite"}});
+  base = "paper";
+  await once(good,"message");
+  assert.deepEqual(frames[2],{ev:"desktop.theme",data:{base:"paper"}});
   good.close();
 });

@@ -34,14 +34,27 @@ function icon(name,size=20) {
 }
 for (const node of document.querySelectorAll("[data-icon]")) node.append(icon(node.dataset.icon));
 const dialog = $("dialog"), system = matchMedia("(prefers-color-scheme: dark)");
-const themes = {auto:T("System theme"),graphite:"Graphite",paper:"Paper",mocha:"Catppuccin Mocha"};
+const themes = {desktop:T("Match desktop"),auto:T("System theme"),graphite:"Graphite",paper:"Paper",mocha:"Catppuccin Mocha"};
+let desktop = null;
+try { desktop = JSON.parse(localStorage.getItem("desktopPalette")); } catch {}
+const tokens = "chrome surface raised hover border fg muted accent solid inverse working blocked done selected red green orange blue".split(" ");
+function paint(node,id) {
+  const synced = id === "desktop" && desktop;
+  const base = synced ? desktop.base : id;
+  node.dataset.theme = ["graphite","paper","mocha"].includes(base) ? base : system.matches ? "graphite" : "paper";
+  for (const token of tokens) {
+    const color = synced && desktop.colors?.[token];
+    if (typeof color === "string" && /^#[\da-f]{6}([\da-f]{2})?$/i.test(color)) node.style.setProperty("--"+token,color);
+    else node.style.removeProperty("--"+token);
+  }
+}
 function applyTheme() {
-  const selected = localStorage.getItem("theme") || "auto";
-  document.documentElement.dataset.theme = selected === "auto" ? system.matches ? "graphite" : "paper" : selected;
+  const selected = localStorage.getItem("theme") || "desktop";
+  paint(document.documentElement,selected);
   $("meta[name=theme-color]").content = getComputedStyle(document.documentElement).getPropertyValue("--chrome").trim();
   $("#themes").replaceChildren(...Object.entries(themes).map(([id,name])=>{
     const button = el("button",name), sample = el("span","","sample "+id);
-    sample.dataset.theme = id;
+    paint(sample,id);
     button.prepend(sample);
     button.setAttribute("aria-pressed",id===selected);
     if (id===selected) button.append(icon("done"));
@@ -249,8 +262,15 @@ function connect(key) {
   ws.onopen = () => ws.send(key);
   ws.onmessage = event => {
     if (ws !== socket) return;
+    const batch = JSON.parse(event.data);
+    if (batch[0]?.ev === "desktop.theme") {
+      desktop = batch[0].data;
+      localStorage.setItem("desktopPalette",JSON.stringify(desktop));
+      applyTheme();
+      return;
+    }
     ws.send('{"ack":1}');
-    for (const m of JSON.parse(event.data)) {
+    for (const m of batch) {
       if (m.id === 0 && m.ok) {
         ready = true;
         localStorage.setItem("key",key);

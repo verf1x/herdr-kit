@@ -6,7 +6,9 @@ The phone shows open chats, streams answers and lets you send messages, answer q
 
 ## Appearance
 
-The app follows the phone's appearance, with Paper in light mode and Graphite in dark mode. Tap the sliders at the top right to keep either theme or choose Catppuccin Mocha. The choice stays on this device.
+By default, **Match desktop** follows the active Herdr layout. After sign-in the computer sends palette colors as they change. The phone remembers the last palette. Until the first sync it uses the phone's appearance. Custom JSON themes supply their own colors. Built-in dark themes without a palette file use Graphite as a base, and light themes use Paper.
+
+Tap the sliders at the top right to follow the phone instead, or pick Graphite, Paper or Catppuccin Mocha. An explicit choice stays on this device until you select **Match desktop** again.
 
 The thread list shows the project, agent, time and last reply. Search also matches the reply. Use **Active** to see work in progress or **Awaiting reply** to find questions.
 

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { WebSocket, WebSocketServer } from "ws";
+import { followDesktop } from "./desktop.js";
 
 const assets = new Map();
 for (const name of ["index.html","app.js","style.css","sw.js","app.webmanifest","192.png","512.png","model.js","lang.js","ru.js","locale.js"]) {
@@ -26,7 +27,7 @@ export function request({id,op,chat,text,ask,choice,answers,limit}, chats) {
   }
 }
 
-function bridge(phone, key, address) {
+function bridge(phone, key, address, follow) {
   let engine, ready = false;
   const chats = new Map();
   const timeout = setTimeout(() => phone.terminate(), 10000);
@@ -56,9 +57,12 @@ function bridge(phone, key, address) {
           const batch = JSON.parse(data);
           for (const m of batch) {
             if (m.data?.chat && m.data.agent) chats.set(m.data.chat,{...m.data,open:1});
-            if (m.id === 0 && m.ok) {
+            if (m.id === 0 && m.ok && !ready) {
               clearTimeout(timeout);
               ready = true;
+              phone.once("close",follow(value => {
+                if (phone.readyState === 1) phone.send('[{"ev":"desktop.theme","data":'+value+'}]');
+              }));
               for (const c of m.data) chats.set(c.id,c);
             }
             if (m.ev === "chats" && m.data.one) chats.set(m.data.one.id,m.data.one);
@@ -78,7 +82,7 @@ function bridge(phone, key, address) {
   });
 }
 
-export function createBridge(origin,key,address) {
+export function createBridge(origin,key,address,follow = followDesktop()) {
   const host = new URL(origin).host;
   const server = createServer((req,res) => {
     const path = req.url === "/" ? "/index.html" : req.url;
@@ -94,7 +98,7 @@ export function createBridge(origin,key,address) {
   const ws = new WebSocketServer({noServer:true,maxPayload:128*1024});
   server.on("upgrade",(req,socket,head) => {
     if (req.headers.origin !== origin || req.headers.host !== host || req.url !== "/socket") return socket.destroy();
-    ws.handleUpgrade(req,socket,head,phone => bridge(phone,key,address));
+    ws.handleUpgrade(req,socket,head,phone => bridge(phone,key,address,follow));
   });
   return server;
 }

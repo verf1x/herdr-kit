@@ -1,5 +1,6 @@
 // Russian, by the English text in the code. Forms for 1, 2 and 5 are divided by "|"; "##" tells apart meanings that Russian says differently.
 export default {
+  "Match desktop": "Как на компьютере",
   "Awaiting reply": "Ждут ответа",
   "Theme": "Тема",
   "System theme": "Как на телефоне",

@@ -37,13 +37,13 @@ h2{font-size:21px}
 .field:focus-within,#compose:focus-within{border-color:var(--accent)}
 input{width:100%;height:44px}
 ::placeholder{color:var(--muted);opacity:1}
-.primary{background:var(--fg);color:var(--surface);font-weight:600}
+.primary{background:var(--solid,var(--fg));color:var(--inverse,var(--surface));font-weight:600}
 #login{margin:auto;width:min(100%,360px);padding:10px 10px 12vh;text-align:center;overflow:auto}
 .art{width:200px;margin:0 auto 18px;color:color-mix(in srgb,var(--muted) 55%,transparent)}
 .window,.sheet{fill:var(--surface);stroke:var(--border)}
 .window{fill:var(--raised)}
-.solid{fill:var(--fg);stroke:none}
-.inverse{stroke:var(--surface)}
+.solid{fill:var(--solid,var(--fg));stroke:none}
+.inverse{stroke:var(--inverse,var(--surface))}
 .ink{stroke:var(--accent);stroke-width:2}
 #login label{display:block;margin:7px 0 23px;font-size:15px}
 #login .field{background:var(--surface);border-color:var(--border);padding:2px 3px 2px 14px}
@@ -53,7 +53,7 @@ input{width:100%;height:44px}
 #home{padding:0 5px}
 #filters{margin:12px 0;gap:4px;font-size:14px}
 #filters button{min-height:36px;padding:0 12px;border-radius:20px;white-space:nowrap}
-#filters [aria-pressed=true]{color:var(--fg);background:var(--raised);box-shadow:0 1px 3px #0001}
+#filters [aria-pressed=true]{color:var(--fg);background:var(--selected,var(--raised));box-shadow:0 1px 3px #0001}
 nav{display:grid;gap:7px;padding-bottom:10px}
 nav button{display:block;text-align:left;width:100%;background:var(--surface);border-radius:16px;padding:13px 15px 14px;font-weight:400}
 nav{grid-template-columns:minmax(0,1fr)}
@@ -64,9 +64,9 @@ nav strong{margin-top:6px;line-height:1.35}
 .h0{--tone:var(--orange)}.h1{--tone:var(--blue)}.h2{--tone:var(--green)}.h3{--tone:var(--red)}
 .h4{--tone:var(--accent)}.h5{--tone:light-dark(#98613d,#edac87)}.h6{--tone:light-dark(#9061b0,#cbb7e6)}.h7{--tone:light-dark(#237878,#8cbdc3)}
 .preview{margin-top:3px;font-size:14px}
-.working{color:var(--blue);animation:spin 1.15s linear infinite}
-.blocked{color:var(--orange)}
-.done{color:var(--green)}
+.working{color:var(--working,var(--blue));animation:spin 1.15s linear infinite}
+.blocked{color:var(--blocked,var(--orange))}
+.done{color:var(--done,var(--green))}
 .failed,.error,#stop,aside{color:var(--red)}
 main,footer{background:var(--surface);padding:0 15px}
 main{border-radius:18px 18px 0 0;padding-top:8px}
