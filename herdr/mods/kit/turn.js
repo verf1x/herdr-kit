@@ -14,7 +14,7 @@ import { prose } from "./prose.js";
 import { measured, zoom } from "./size.js";
 import * as store from "./store.js";
 import { loginOf, nameOf, other } from "./agents.js";
-import { agentsOf, isAgent, letter, parts, summary, took } from "./talk.js";
+import { agentsOf, isAgent, letter, parts, resolve, summary, took } from "./talk.js";
 import { blank, coming, copyButton, icon, iconButton, line, programIcon, shot, shown, spinner, tone } from "./ui.js";
 import { Visual } from "./visual.js";
 import { agentRow, letterRow, status, trouble } from "./work.js";
@@ -158,7 +158,7 @@ export class Turn extends View {
       const pic = shown(this.chat.engine, path, at), key = `pic-${p.id}-${id}-${n}`;
       if (!pic && coming(path, at)) seat.waits = true;
       if (!pic) return coming(path, at) ? [blank(t, `${key}-wait`, Math.min(h * 1.5, 300), Math.min(h, 200))] : [];
-      return [this.motion.enter(key, shot(t, `kit-${key}`, pic, list.length > 1 ? this.chat.wide * 0.6 : this.chat.wide - 21, h, () => this.chat.show({ ...pic, path, list, n, at })), { rise: 0, place: x => x.flex_none() })];
+      return [this.motion.enter(key, shot(t, `kit-${key}`, pic, list.length > 1 ? this.chat.wide * 0.6 : this.chat.wide - 21, h, () => this.chat.show({ ...pic, path, list, n, at })).on_mouse_down("right", () => store.fileMenu(resolve(p.cwd, path))), { rise: 0, place: x => x.flex_none() })];
     });
     return all.length ? h_flex().w_full().flex_wrap().gap(8).children(all) : null;
   }
@@ -231,7 +231,7 @@ export class Turn extends View {
       x.now && x.st === "run" && div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(only(x.now)),
       x.back && div().flex_none().text_size(12).text_color(t.dim).child(T("in the background")),
       bad && div().flex_none().text_size(12).text_color(t.blocked).child(T("failed")), x.st === "stopped" && div().flex_none().text_size(12).text_color(t.dim).child(T("stopped")),
-    ].filter(Boolean), read && !x.pics ? () => this.chat.open(p, x.path) : flip, x.st === "run" && !x.back)), x.pics?.length > 0 && div().pl(21).pt(3).pb(7).children([this.pics(t, p, i.id, x.pics, x.icon === "image" || open ? 420 : 96, i.end ?? i.ts)].filter(Boolean)), !(read && x.pics) && this.motion.fold(i.id, open, () => this.detail(t, p, i))].filter(Boolean);
+    ].filter(Boolean), read && !x.pics ? () => this.chat.open(p, x.path) : flip, x.st === "run" && !x.back).when(Boolean(x.path), el => el.on_mouse_down("right", () => store.fileMenu(resolve(p.cwd, x.path))))), x.pics?.length > 0 && div().pl(21).pt(3).pb(7).children([this.pics(t, p, i.id, x.pics, x.icon === "image" || open ? 420 : 96, i.end ?? i.ts)].filter(Boolean)), !(read && x.pics) && this.motion.fold(i.id, open, () => this.detail(t, p, i))].filter(Boolean);
   }
   detail(t, p, i) {
     const x = i.tool, rows = (x.diff ?? []).filter(r => r.k !== "h" || r.s);
@@ -239,7 +239,7 @@ export class Turn extends View {
       x.detail && x.detail !== x.title && (x.md ? prose(t, `kit-read-${i.id}`, x.detail, url => this.chat.go(p, url), this.chat.wide - 45) : output(t, x.detail).text_color(t.foreground)),
       rows.length > 0 && changes(t, rows),
       x.out && output(t, x.out),
-      x.path && h_flex().child(action(t, `kit-open-${i.id}`, T("Open the file"), false, () => this.chat.open(p, x.path))),
+      x.path && h_flex().child(action(t, `kit-open-${i.id}`, T("Open the file"), false, () => this.chat.open(p, x.path)).on_mouse_down("right", () => store.fileMenu(resolve(p.cwd, x.path)))),
       !x.detail && !rows.length && !x.out && !x.path && div().text_color(t.dim).child(x.st === "run" ? T("Still running") : T("No output")),
     ].filter(Boolean)));
   }
@@ -247,6 +247,7 @@ export class Turn extends View {
   edited(t, p, x) {
     const key = `f-${x.id}`, all = p.open.has(key), shown = all ? x.files : x.files.slice(0, 4);
     return h_flex().w_full().flex_wrap().gap(6).children([...shown.map(f => h_flex().id(`kit-edited-${x.id}-${f.path}`).h(27).max_w(280).px(9).gap(7).items_center().rounded(8).border_1().border_color(t.border).cursor_pointer().text_size(12.5).hover(s => s.bg(t.hover)).tooltip(f.path)
+      .on_mouse_down("right", () => store.fileMenu(resolve(p.cwd, f.path)))
       .on_click(() => { const top = this.chat.beside(p); if (f.path.startsWith(`${top}/`)) store.openChange(top, f.path.slice(top.length + 1)); else this.chat.open(p, f.path); })
       .child(icon("file-text", 12).text_color(t.dim)).child(div().min_w(0).truncate().child(base(f.path)))
       .children([f.add > 0 && div().flex_none().text_color(t.ansi2).child(`+${f.add}`), f.del > 0 && div().flex_none().text_color(t.ansi1).child(`−${f.del}`)].filter(Boolean))),

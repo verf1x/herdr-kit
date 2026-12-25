@@ -8,6 +8,7 @@ import { blocks, cited, definitions, linkPaths, pictures, spaceUnder, table } fr
 import { codeFont, face } from "./font.js";
 import { kindColor } from "./panel.js";
 import { VISUAL, read } from "./spec.js";
+import { fileMenu } from "./store.js";
 import { resolve } from "./talk.js";
 import { blank, copyButton, drawn, lost, shot, shown } from "./ui.js";
 
@@ -105,7 +106,7 @@ export function mixed(t, key, list, width, tall, look, say) {
 }
 function drawing(t, key, x, width, tall, look) {
   const full = resolve(look.cwd, x.pic), pic = shown(look.engine, full, look.at), room = Math.min(width, x.wide ?? width);
-  if (pic) return shot(t, key, pic, room, tall, () => look.show({ ...pic, path: full }));
+  if (pic) return shot(t, key, pic, room, tall, () => look.show({ ...pic, path: full })).on_mouse_down("right", () => fileMenu(full));
   return lost(full, look.at) ? div().id(key).text_size(12.5).text_color(t.dim).child(T`There is no picture ${x.pic}`) : blank(t, key, Math.min(room, 320), Math.min(tall, 200));
 }
 

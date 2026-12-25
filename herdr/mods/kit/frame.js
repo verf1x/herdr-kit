@@ -112,6 +112,7 @@ export class Bar {
   acts = {
     // The next two are for other mods, too.
     file: r => store.openFile(null, r.path),
+    fileAction: r => store.fileAction(r.path, r.copy),
     /** Words for the message field, not sent. `first`: they are a command, which stands before what is written there. */
     words: r => {
       if (store.chatShown()) return store.words.post(r);

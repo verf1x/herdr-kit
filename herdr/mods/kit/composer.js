@@ -7,6 +7,7 @@ import { unbroken } from "./code.js";
 import { Hints } from "./hints.js";
 import { T } from "./lang.js";
 import { base } from "./model.js";
+import { fileMenu } from "./store.js";
 import { pasted } from "./talk.js";
 import { icon, picture } from "./ui.js";
 
@@ -29,7 +30,7 @@ export function chip(t, id, f, { engine, open, drop } = {}) {
       .children(x ? [x.absolute().top(-5).right(-5)] : [])
     : h_flex().id(id).flex_none().h(28).pl(9).pr(x ? 6 : 10).gap(7).max_w(240).items_center().rounded(8).border_1().border_color(t.border).bg(t.hover).text_size(12.5)
       .child(icon(f.glyph ?? "file-text", 13).text_color(t.muted)).child(div().min_w(0).truncate().child(f.name)).children(x ? [x] : []);
-  return el.tooltip(f.path ?? f.name).when(Boolean(open), el => el.cursor_pointer().on_click((_e, cx) => open(cx)));
+  return el.tooltip(f.path ?? f.name).when(Boolean(f.path), el => el.on_mouse_down("right", () => fileMenu(f.path))).when(Boolean(open), el => el.cursor_pointer().on_click((_e, cx) => open(cx)));
 }
 
 export class Composer {

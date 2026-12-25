@@ -290,7 +290,7 @@ export class Changes {
       .drag_paths([`${this.repo.root}/${f.path}`])
       .on_hover((over, cx) => { if (over) this.under = key; else if (this.under === key) this.under = null; else return; this.names.settled(cx); })
       .on_click((e, cx) => { if (e.click_count === 2 && f.m !== "D") this.openFile(f, key); else cx.spawn(cx => this.go(cx, x.id, f)); cx.notify(); })
-      .on_mouse_down("right", () => store.openMenu({ file: { path: `${this.repo.root}/${f.path}` } }))
+      .on_mouse_down("right", () => store.fileMenu(`${this.repo.root}/${f.path}`, f.m !== "D"))
       .child(icon("file-text", 14).text_color(color))
       .child(h_flex().flex_1().min_w(0).gap(8).child(div().min_w(0).truncate().text_color(t.foreground).child(x.name))
         .when(Boolean(x.about), el => el.child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(x.about))))
@@ -315,7 +315,7 @@ export class Changes {
     if (x.k === "say") return div().h(x.h).px(14).pt(10).text_size(12.5).text_color(t.dim).child(x.text);
     if (x.k === "pic") {
       const p = this.pic(x.f);
-      return h_flex().h(x.h).w_full().px(14).py(12).items_start().children(p ? [shot(t, `kit-pic-${i}`, p, (this.geom?.[2] ?? 500) - 28, x.h - 24, () => this.openFile(x.f, ""))] : [div().text_size(12.5).text_color(t.dim).child(T("Loading…"))]);
+      return h_flex().h(x.h).w_full().px(14).py(12).items_start().children(p ? [shot(t, `kit-pic-${i}`, p, (this.geom?.[2] ?? 500) - 28, x.h - 24, () => this.openFile(x.f, "")).on_mouse_down("right", () => store.fileMenu(`${this.repo.root}/${x.f.path}`))] : [div().text_size(12.5).text_color(t.dim).child(T("Loading…"))]);
     }
     if (x.k === "gap") return h_flex().h(x.h).w_full().pl(at.gutter).items_center().text_size(11.5).text_color(t.dim).child(div().min_w(0).truncate().child(x.text ? `⋯ ${x.text}` : "⋯"));
     if (x.k === "draft") return div().h(x.h).w_full().px(14).py(5).child(this.draft ? this.motion.enter("draft", this.draft.render(t, (this.geom?.[2] ?? 500) - 28)) : "");
@@ -328,6 +328,7 @@ export class Changes {
   head(t, { f, key, folded, count }, i) {
     const name = base(f.path);
     return h_flex().id(`diff-${key}`).h(ROOM.head).w_full().pl(10).pr(10).gap(7).items_center().border_t(i ? 1 : 0).border_color(t.border).cursor_pointer().hover(s => s.bg(t.hover))
+      .on_mouse_down("right", () => store.fileMenu(`${this.repo.root}/${f.path}`, f.m !== "D"))
       .on_click((_e, cx) => { this.folds.set(key, !folded); this.stamp++; this.fetch(); cx.notify(); })
       .child(icon(folded ? "chevron-right" : "chevron-down", 12).text_color(t.dim))
       .child(h_flex().flex_1().min_w(0).gap(8).child(div().min_w(0).truncate().font_medium().child(name)).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(f.path.slice(0, -name.length - 1))))

@@ -6,7 +6,8 @@ import { known } from "./known.js";
 import { T } from "./lang.js";
 import { base, only } from "./model.js";
 import { zoom } from "./size.js";
-import { offered, wanted } from "./talk.js";
+import { fileMenu } from "./store.js";
+import { offered, resolve, wanted } from "./talk.js";
 import { FADE } from "./motion.js";
 import { icon, spinner } from "./ui.js";
 
@@ -102,7 +103,7 @@ export class Hints {
     const rows = l.waits ? [row("wait").text_color(t.dim).child(spinner(13)).child(T("Reading the commands…"))] : l.fell ? [row("fell").text_color(t.dim).child(icon("x", 13)).child(T("Couldn't get the agent's commands"))]
       : l.items.map((x, i) => {
         const dir = l.kind === "file" ? x.name.slice(0, -base(x.name).length - 1) : null;
-        return row(i).cursor_pointer().when(i === l.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+        return row(i).when(l.kind === "file", el => el.on_mouse_down("right", () => fileMenu(resolve(this.host.cwd(), x.name)))).cursor_pointer().when(i === l.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => this.take(cx, i))
           .child(l.kind === "file" ? icon("file-text", 13).text_color(t.dim) : div().flex_none().text_color(t.dim).child(this.sign))
           .child(div().flex_none().max_w(width * 0.5).truncate().child(l.kind === "file" ? base(x.name) : x.name))

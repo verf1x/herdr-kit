@@ -97,8 +97,10 @@ export class Menu {
     }
     if (trees) return trees.list.map(w => item(w.path === trees.root ? "check" : "git-branch", `${w.branch ?? T("no branch")} · ${base(w.path)}`, () => store.setTree(trees.home, w.path)));
     if (file) return [
+      ...(file.open ? [item("open", T("Open in Herdr"), () => store.openFile(null, file.path))] : []),
+      item("files", T("Copy file"), () => store.please("fileAction", { path: file.path, copy: true })),
       item("files", T("Copy the path"), cx => cx.write_to_clipboard(file.path)),
-      item("folder", store.revealed(), () => store.reveal(file.path)),
+      item("folder", store.revealed(), () => store.please("fileAction", { path: file.path })),
     ];
     return [
       ...fresh(project.path),

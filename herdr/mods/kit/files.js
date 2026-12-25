@@ -18,7 +18,7 @@ import { codeFont, face, fontKey } from "./font.js";
 import { diagram, mixed, shares } from "./prose.js";
 import { inside, measured, zoom } from "./size.js";
 import * as store from "./store.js";
-import { fullOf, unlinked, within, wrong } from "./talk.js";
+import { fullOf, resolve, unlinked, within, wrong } from "./talk.js";
 import { icon, iconButton, plus, segments, stood } from "./ui.js";
 import { formOf, opener, openOut, Viewer, viewOf } from "./viewer.js";
 
@@ -358,7 +358,15 @@ export class Files {
 
   render(t, cx) {
     this.motion.begin(cx);
-    const place = this.place.look();
+    let place = this.place.look();
+    // An attachment can be the first file opened before a project is chosen.
+    const preview = !place && this.place.bare && this.asks(r => !r.root && absolute(r.path));
+    if (preview) {
+      const root = resolve(preview.path, "..");
+      this.previewPlace = { root, home: root, cwd: root, git: false, pane: null };
+    }
+    if (place) this.previewPlace = null;
+    else if (this.place.bare) place = this.previewPlace;
     if (!place || place.away) return empty(t, place ? T("Files of another machine aren't shown here") : this.engine.error ?? T("Open a thread to see its files here"));
     this.now = place;
     if (this.repo.follow(place)) {
@@ -370,7 +378,7 @@ export class Files {
     if (!this.listed && !this.listing && this.engine.ws) { this.listing = true; this.list().finally(() => { this.listing = false; }); }
     this.repo.wake();
     if (this.late && !this.repo.away) this.reread();
-    const r = this.asks(r => r.find || !r.root || r.root === place.root);
+    const r = preview || this.asks(r => r.find || !r.root || r.root === place.root);
     // A drawing can't make an editor or a scroll, and a spawned task starts at once: wait till it's over.
     if (r?.find) cx.spawn(async cx => { await cx.sleep(1); if (this.doc) { this.draft?.leave(); this.leave(); store.setFileOpen(false); } this.search.set_value(""); this.found = null; this.search.focus(); cx.notify(); });
     else if (r) cx.spawn(async cx => { await cx.sleep(1); await this.come({ ...r, path: within(place.root, r.path) }); cx.notify(); });
@@ -405,7 +413,7 @@ export class Files {
         .when(Boolean(at), el => el.bg(t.selected)).hover(s => s.bg(t.hover))
         .drag_paths([`${this.root}/${r.path}`])
         .on_click((_e, cx) => { this.pick(r); cx.notify(); })
-        .on_mouse_down("right", () => store.openMenu({ file: { path: `${this.root}/${r.path}` } }))
+        .on_mouse_down("right", () => store.fileMenu(fullOf(this.root, r.path), false))
         .children(r.line ? [
           div().flex_none().max_w(150).truncate().text_color(t.muted).child(`${base(r.path)}:${r.line}`),
           div().flex_1().min_w(0).truncate().font_family(codeFont().family).text_size(11.5).text_color(t.foreground).child(r.text),
@@ -456,7 +464,7 @@ export class Files {
     return [
       h_flex().h(42).flex_none().pl(!wide || d.from || d.via ? 8 : 14).pr(10).gap(6).items_center()
         .when(!wide || Boolean(d.from || d.via), el => el.child(iconButton(t, "kit-back", "chevron-left", d.via ? T`Back, ${base(d.via.path)}` : d.from ? T("Back to the changes") : T("Back to the files"), (_e, cx) => this.back(cx), 15)))
-        .child(h_flex().id("kit-path").flex_1().min_w(0).gap(8).items_center().tooltip(d.full).child(div().min_w(0).truncate().font_medium().child(base(d.path))).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(dir)))
+        .child(h_flex().id("kit-path").flex_1().min_w(0).gap(8).items_center().tooltip(d.full).on_mouse_down("right", () => store.fileMenu(d.full, false)).child(div().min_w(0).truncate().font_medium().child(base(d.path))).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(dir)))
         .children([
           cards && h_flex().id("kit-cards").h(24).px(6).gap(4).flex_none().items_center().rounded(6).cursor_pointer().text_size(12).text_color(t.accent).when(Boolean(this.cards), el => el.bg(t.selected)).hover(s => s.bg(t.hover))
             .tooltip(T("Comments on the file")).on_click((_e, cx) => { this.cards = !this.cards; cx.notify(); }).child(icon("comment", 13)).child(String(placed.length)),

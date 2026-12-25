@@ -1,3 +1,4 @@
+import { windowsFile, linuxFile } from "./fileActions.js";
 import { nativeWindows, slash } from "./platform.js";
 // Pins, the chosen project and the way from a click to an open thread.
 import { closeOverlay, openOverlay, agents, exec, home, layout, notify, panes, pickFolder, props, run, setShared, settings, shared, spaces, terminals, window } from "herdr";
@@ -334,7 +335,26 @@ export const outside = what => { if (what) (nativeWindows ? exec("explorer.exe",
 export const on = () => ({ mac: window()?.platform === "macos", wsl: Boolean(settings()?.wsl) });
 const sh = (script, ...args) => exec("sh", ["-c", script, "sh", ...args]);
 /** A file in the program that shows folders, and what that is called. */
-export const reveal = path => { (nativeWindows ? exec("explorer.exe", ["/select,", path.replaceAll("/", "\\")]) : on().mac ? exec("open", ["-R", path]) : on().wsl ? sh('explorer.exe "/select,$(wslpath -w "$1")"', path) : sh('xdg-open "$(dirname "$1")"', path)).catch(() => {}); };
+export const fileMenu = (path, open = true) => openMenu({ file: { path: nativeWindows ? slash(path) : path, open } });
+export async function fileAction(path, copy = false) {
+  try {
+    const { mac, wsl } = on();
+    let command;
+    if (nativeWindows || wsl) {
+      if (!nativeWindows && path.startsWith("/") && !path.startsWith("//")) {
+        const result = await exec("wslpath", ["-w", path]);
+        if (result.code || !result.stdout) throw Error();
+        path = result.stdout.trimEnd();
+      }
+      command = windowsFile(path, copy);
+    } else if (mac) {
+      command = copy ? ["osascript", ["-e", "on run argv", "-e", "set the clipboard to (POSIX file (item 1 of argv) as alias)", "-e", "end run", path]] : ["open", ["-R", path]];
+    } else command = copy ? linuxFile(path) : ["sh", ["-c", 'xdg-open "$(dirname "$1")"', "sh", path]];
+    if ((await exec(...command)).code) throw Error();
+  } catch {
+    say(copy ? T("Could not copy the file") : T("Could not show the file"), path);
+  }
+}
 export const revealed = () => on().mac ? T("Show in Finder") : nativeWindows || on().wsl ? T("Show in Explorer") : T("Show in the file manager");
 /** Files an agent refers to open here, sites and what belongs to other programs, such as a letter, outside. */
 export function openLink(url) {
