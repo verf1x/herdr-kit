@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+Open threads, send messages and answer agent questions from a phone with the [web app](docs/mobile.md).
+
 Native Windows runs the engine, PowerShell terminals and updates without WSL. Windows x64 and ARM64 packages use ZIP.
 
 Kit can check releases and branch builds, notify you, verify and install a package, and roll back.

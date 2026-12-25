@@ -1,5 +1,15 @@
 // Russian, by the English text in the code. Forms for 1, 2 and 5 are divided by "|"; "##" tells apart meanings that Russian says differently.
 export default {
+  "Access key from your computer": "Ключ доступа с компьютера",
+  "Connect": "Подключиться",
+  "Sign out": "Выйти",
+  "Earlier messages": "Предыдущие сообщения",
+  "Needs a reply": "Ждёт ответа",
+  "No threads found": "Тредов не найдено",
+  "Answer each question": "Ответьте на каждый вопрос",
+  "Queued": "В очереди",
+  "Request failed": "Запрос не выполнен",
+  "Check the access key": "Проверьте ключ доступа",
   "Last checked": "Проверено",
   "No build has been published for this channel yet.": "В этом канале пока нет опубликованных сборок.",
   "Agents are working. Choose When idle or try again later.": "Агенты ещё работают. Выбери «После задач» или повтори позже.",

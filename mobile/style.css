@@ -1,0 +1,38 @@
+*{box-sizing:border-box}
+[hidden],:empty:is(aside,#ask){display:none}
+body{margin:auto;max-width:760px;background:#11181c;color:#edf2f4;font:16px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) 16px max(12px,env(safe-area-inset-bottom))}
+header,#compose,#actions{display:flex;align-items:center;gap:10px}
+header{padding:12px 0;border-bottom:1px solid #29363e}
+header div,textarea{min-width:0;flex:1}
+strong,small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+small,label{color:#a7bac3}
+button,input,textarea{font:inherit;color:inherit;background:#202d34;border:0;border-radius:13px;padding:10px 14px;min-height:44px}
+button{cursor:pointer;font-weight:600}
+button:active{background:#34505b}
+button:disabled{opacity:.5}
+input{width:100%;margin:8px 0 16px}
+.primary{background:#79edbe;color:#0c2921}
+#login{margin:auto;width:min(100%,360px)}
+#login button{width:100%}
+h1{font-size:28px;letter-spacing:-1px;margin:22px 0 10px}
+nav button{display:block;width:100%;padding:15px 0;text-align:left;background:none;border-radius:0;border-bottom:1px solid #29363e}
+nav small{font-weight:400;margin-top:4px}
+.working,#status{color:#79edbe}
+.blocked,#stop,aside{color:#ffbc83}
+section,main{overflow:auto;flex:1;overscroll-behavior:contain}
+main{padding-top:12px}
+p,#ask,aside{overflow-wrap:anywhere;white-space:pre-wrap}
+p{margin:12px 0 18px}
+.user{background:#23483f;border-radius:18px 18px 4px 18px;margin-left:auto;padding:10px 14px;width:fit-content;max-width:88%}
+.tool,.think,.queue{font-size:14px;color:#a7bac3}
+footer{border-top:1px solid #29363e;padding-top:8px;max-height:55dvh;overflow:auto}
+#actions{justify-content:space-between;margin-bottom:8px}
+#actions button,#logout{background:none;font-size:14px;padding:6px}
+#ask button{margin:4px}
+textarea{resize:none}
+#back{font-size:26px;line-height:1}
+aside{padding:8px 0}
+fieldset{border:0;padding:0}
+fieldset label{display:block}
+fieldset input:not([type]),fieldset input[type=text]{width:100%}
+fieldset input[type=radio],fieldset input[type=checkbox]{width:22px;vertical-align:middle;margin:0 10px 0 0}
