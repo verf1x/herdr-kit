@@ -2,23 +2,32 @@
 
 English · [Русский](mobile.ru.md)
 
-The phone shows open chats, streams answers and lets you send messages, answer questions and stop work. Open a chat and tap **New thread** to use the same folder and agent. Start the first chat on the computer. Files, terminals and changes stay on the desktop.
+## Feed and computers
+
+The feed shows questions, connected computers and running tasks. Tap a computer to see its open threads grouped by project. The dots menu lets you rename the computer on this phone or forget its key. A computer stays in the list while offline. Other computers keep working.
+
+Use **Projects** to browse folders across computers, **Threads** for all open chats and **Activity** for work in progress, questions and failures. Search matches computer, project, agent, title and latest reply. The plus button next to search starts a thread in an existing folder with its agent and model. Start the first chat on each computer in Herdr.
+
+In a thread, expand work steps, copy a reply, answer questions or stop the agent. To attach a file, tap the plus in the message field, choose one file up to 5 MB and add a message. The receiving computer keeps a copy in its Kit state folder under `pasted`. After a disconnect, check the last message before sending again.
 
 ## Appearance
 
-By default, **Match desktop** follows the active Herdr layout. After sign-in the computer sends palette colors as they change. The phone remembers the last palette. Until the first sync it uses the phone's appearance. Custom JSON themes supply their own colors. Built-in dark themes without a palette file use Graphite as a base, and light themes use Paper.
+**Match desktop** follows the selected computer's palette. The feed uses the first online computer with a palette. Before the first sync the phone uses its own appearance. Custom JSON themes supply their colors. Built-in themes without palette files use Graphite or Paper as a base.
 
-Tap the sliders at the top right to follow the phone instead, or pick Graphite, Paper or Catppuccin Mocha. An explicit choice stays on this device until you select **Match desktop** again.
+The sliders at the top right let you follow the phone instead or choose Graphite, Paper or Catppuccin Mocha. The choice stays on this device.
 
-The thread list shows the project, agent, time and last reply. Search also matches the reply. Use **Active** to see work in progress or **Awaiting reply** to find questions.
+## Set up the VPS once
 
-## Connect through your VPS
+Use a trusted VPS with HTTPS and SSH. The VPS terminates TLS and can see messages, files and access keys. The gateway keeps live connections in memory. The phone stores keys locally and caches the interface. Anyone with a key can instruct agents on that computer.
 
-Keep the computer awake with Herdr Kit running. Use a trusted VPS with HTTPS and SSH key access. The VPS terminates TLS and can see messages and the access key. Anyone with the key can give your agents instructions. Use a separate web origin for Kit.
+1. On the VPS and each computer use a source checkout and Node.js 22.18+ or 24.2+. Run `npm ci --ignore-scripts --prefix mobile` in the repository root.
+2. On the VPS run `node mobile/hub.js https://shop.example:8743` as a persistent service. Replace the example with the exact public origin, without a trailing slash. The gateway listens on loopback only. Port 8741 serves the app and 18740 accepts SSH forwards from computers.
+3. Adapt [the nginx example](../mobile/nginx.conf) to your host and certificate. Check with `sudo nginx -t`, reload nginx and allow TCP 8743. Keep 8741 and 18740 private. Stop any previous single-computer reverse tunnel on 8741 first.
 
-1. From a source checkout with Node.js 22.18+ or 24.2+ and OpenSSH, run `npm ci --prefix mobile`.
-2. Adapt [the nginx example](../mobile/nginx.conf) to your host and certificate. Install it on the VPS, check with `sudo nginx -t`, reload nginx and allow TCP 8743. Keep SSH remote forwarding on loopback. Do not expose port 8741.
-3. On the computer run `node mobile/tunnel.js vps https://shop.example:8743` with your SSH alias and exact HTTPS origin. Leave the terminal open. SSH reconnects if interrupted.
-4. Open that address in the phone browser and add it to the home screen. Launch from the icon and enter the key printed on the computer. The browser remembers it until you sign out. Restarting the server invalidates all previous keys.
+## Pair each computer
 
-The app caches only its interface. If the connection drops, it reloads the chat when the computer returns. Check the last message before sending again. Stop the launcher with Ctrl+C. For local testing, run `node mobile/server.js` and open `http://localhost:8741`. Run `node --test mobile/server.test.js` for the bridge tests.
+1. Run Herdr Kit. Check that the SSH alias `vps` works with key authentication and allows forwarding to `127.0.0.1:18740`.
+2. Run `node mobile/computer.js vps https://shop.example:8743 "Laptop"` with your own alias, origin and optional name. Leave it running. The connector reconnects automatically. It prints the path to `~/.local/share/herdr-mobile/access.txt`, which holds the address and a random key. Each computer needs its own file.
+3. Open the address on your phone, add it to the home screen and launch it. Enter the key from line two. For another computer choose **Feed → Pair computer** and enter its key. Previously paired computers reconnect automatically.
+
+Signing out forgets all keys on this phone. To revoke access, stop the connector, move its access file to a private backup and restart the connector to generate a new key. Re-pair trusted phones. For a local single-computer test run `node mobile/server.js` and open `http://localhost:8741`. Run the tests with `npm test --prefix mobile`.

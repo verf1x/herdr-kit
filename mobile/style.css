@@ -106,3 +106,47 @@ dialog[open],main,section{animation:appear .18s ease-out}
 @media(max-height:520px){.art{display:none}#login{padding-bottom:10px}}
 @media(max-width:360px){#filters button{padding:0 8px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.overview header{padding:7px 0 7px 8px;min-height:64px}
+.overview #back[hidden]~div #title{font-size:27px;letter-spacing:-.04em}
+header:has(#back:not([hidden])) div{text-align:center}
+header:has(#back:not([hidden])){padding-left:0}
+header:has(#create:not([hidden])) #title{text-align:left}
+header:has(#create:not([hidden])) small{text-align:left}
+h3{margin:18px 4px 3px;font-size:18px;letter-spacing:-.025em}
+.empty{font-size:15px;color:var(--muted);padding:24px 6px}
+nav .machine,nav .pair,nav .project{display:flex;align-items:center;justify-content:flex-start;background:none;padding:8px 4px;gap:11px}
+nav .machine div,nav .project strong{min-width:0;flex:1}
+nav .machine strong,nav .project strong{margin:0}
+.machine small{margin-top:5px;font-size:13px;white-space:normal}
+.machine span{font-size:13px}
+.machine svg,.project svg{color:var(--muted)}
+.machine i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.online,.online~span{color:var(--green)}
+.offline,.offline~span{color:var(--red)}
+nav .pair{color:var(--accent);font-weight:500;gap:5px}
+nav .project{border-top:1px solid var(--border);border-radius:0;padding:13px 3px}
+.project[aria-expanded=true] svg{transform:rotate(90deg)}
+.project small{max-width:42%}
+nav .compact{background:none;padding:4px 6px 12px 18px;position:relative}
+.compact strong{margin-top:3px;font-weight:500}
+.compact:before{content:"";position:absolute;left:2px;top:10px;width:6px;height:6px;background:var(--border);border-radius:50%}
+nav button:active{background:var(--hover)}
+.tools{display:flex;align-items:center;gap:9px;padding:9px 5px 12px}
+#file button{min-height:36px;color:var(--accent);font-size:14px;overflow-wrap:anywhere;text-align:left}
+#attach{color:var(--muted);background:var(--hover)}
+.tools .field{flex:1;min-width:0;border-radius:28px;background:var(--raised);border-color:var(--border);padding-left:15px}
+#start{background:var(--solid,var(--fg));color:var(--inverse,var(--surface));border-radius:50%;width:46px;height:46px}
+#tabs{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--border);padding-top:6px}
+#tabs button{flex-direction:column;gap:3px;min-height:51px;font-size:clamp(11px,3vw,13px);color:var(--muted);font-weight:600}
+#tabs button[aria-pressed=true]{color:var(--accent)}
+#tabs svg{width:23px;height:23px}
+#choices button{width:100%;padding:11px;justify-content:flex-start;text-align:left;overflow-wrap:anywhere}
+#choices .primary{justify-content:center;margin-top:12px}
+#choices input{background:var(--raised);border-radius:13px;padding:0 12px}
+#choices small{white-space:normal;margin:6px 10px 12px}
+#sheet{max-height:80dvh;overflow:auto}
+details,button.copy{color:var(--muted);font-size:14px}
+summary{padding:8px 0;cursor:pointer}
+details[open]{border-left:2px solid var(--border);padding-left:12px}
+button.copy{min-height:35px;min-width:36px;margin:-12px 0 0 -7px}
+button.copy svg{width:16px;height:16px}

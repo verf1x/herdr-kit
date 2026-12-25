@@ -2,11 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocket, WebSocketServer } from "ws";
-import { request, createBridge } from "./server.js";
-import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { request, createBridge, saveUpload } from "./server.js";
+import { mkdir, mkdtemp, writeFile, rm, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { desktopTheme, followDesktop } from "./desktop.js";
+
+test("phone uploads stay in pasted and cannot select or overwrite a local path",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"kit-mobile-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file={name:"../../shop.png",data:Buffer.from("hello").toString("base64")};
+  const path=saveUpload(file,dir);
+  assert.equal(dirname(path),join(dir,"pasted"));
+  assert.equal(await readFile(path,"utf8"),"hello");
+  assert.notEqual(saveUpload(file,dir),path);
+  assert.throws(()=>saveUpload({name:"shop",data:"!"},dir));
+  assert.throws(()=>saveUpload({name:"shop",data:"A".repeat(6990512)},dir));
+});
 
 test("the active layout follows the picker, appearance and palette edits",async t=>{
   const home = await mkdtemp(join(tmpdir(),"kit-colors-"));

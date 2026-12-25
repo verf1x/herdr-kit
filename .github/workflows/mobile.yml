@@ -16,5 +16,5 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
       - run: npm ci --ignore-scripts --prefix mobile
-      - run: node --test mobile/server.test.js
+      - run: node --test mobile/*.test.js
       - run: bun test tests/lang.test.ts
