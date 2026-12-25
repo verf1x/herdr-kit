@@ -1,4 +1,4 @@
-import { windowsFile, linuxFile } from "./fileActions.js";
+import { canCopyImage, windowsFile, linuxFile } from "./fileActions.js";
 import { nativeWindows, slash } from "./platform.js";
 // Pins, the chosen project and the way from a click to an open thread.
 import { closeOverlay, openOverlay, agents, exec, home, layout, notify, panes, pickFolder, props, run, setShared, settings, shared, spaces, terminals, window } from "herdr";
@@ -330,11 +330,13 @@ export function openFile(root, path, more = {}) {
   showPanel("files", true);
 }
 /** To the program the system has for it: a site to the person's own browser. */
-export const outside = what => { if (what) (nativeWindows ? exec("explorer.exe", [what]) : on().wsl ? sh('case "$1" in *://*|mailto:*) rundll32.exe url.dll,FileProtocolHandler "$1" ;; *) explorer.exe "$(wslpath -w "$1")" ;; esac', what) : exec(on().mac ? "open" : "xdg-open", [what])).catch(() => {}); };
+export const outside = what => { if (what) (nativeWindows ? exec("explorer.exe", [/^(?:[A-Za-z]:[\\/]|\/\/)/.test(what) ? what.replaceAll("/", "\\") : what]) : on().wsl ? sh('case "$1" in *://*|mailto:*) rundll32.exe url.dll,FileProtocolHandler "$1" ;; *) explorer.exe "$(wslpath -w "$1")" ;; esac', what) : exec(on().mac ? "open" : "xdg-open", [what])).catch(() => {}); };
 /** Herdr on Windows runs what we start inside its Linux, `wsl`; the programs of Windows can be called from there. */
 export const on = () => ({ mac: window()?.platform === "macos", wsl: Boolean(settings()?.wsl) });
 const sh = (script, ...args) => exec("sh", ["-c", script, "sh", ...args]);
 /** A file in the program that shows folders, and what that is called. */
+export const imageCopy = path => (nativeWindows || on().wsl) && canCopyImage(path);
+export const copyImage = path => please("fileAction", { path, copy: "image" });
 export const fileMenu = (path, open = true) => openMenu({ file: { path: nativeWindows ? slash(path) : path, open } });
 export async function fileAction(path, copy = false) {
   try {
@@ -352,7 +354,7 @@ export async function fileAction(path, copy = false) {
     } else command = copy ? linuxFile(path) : ["sh", ["-c", 'xdg-open "$(dirname "$1")"', "sh", path]];
     if ((await exec(...command)).code) throw Error();
   } catch {
-    say(copy ? T("Could not copy the file") : T("Could not show the file"), path);
+    say(copy === "image" ? T("Could not copy the image") : copy ? T("Could not copy the file") : T("Could not show the file"), path);
   }
 }
 export const revealed = () => on().mac ? T("Show in Finder") : nativeWindows || on().wsl ? T("Show in Explorer") : T("Show in the file manager");

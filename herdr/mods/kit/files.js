@@ -470,6 +470,7 @@ export class Files {
             .tooltip(T("Comments on the file")).on_click((_e, cx) => { this.cards = !this.cards; cx.notify(); }).child(icon("comment", 13)).child(String(placed.length)),
           !cards && s && !this.draft && iconButton(t, "kit-comment", "comment", tip(T`Comment: ${linesLabel(s).toLowerCase()}`, "comment"), (_e, cx) => { this.comment(cx, d); cx.notify(); }),
           views.length > 1 && segments(t, "kit-view", reading || form ? "page" : "text", views),
+          !["loading", "gone", "dir"].includes(d.kind) && iconButton(t, "kit-reveal", "folder", store.revealed(), () => store.fileAction(d.full)),
           !["loading", "gone"].includes(d.kind) && iconButton(t, "kit-out", "open", opener(d), () => { openOut(d); }),
           d.dirty && !d.gone && action(t, "kit-save", tip(T("Save"), "save"), !d.newer, () => { this.save(d); }),
           sendButton(t, place),

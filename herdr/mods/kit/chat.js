@@ -653,9 +653,14 @@ export class Chat {
   /** One picture over the whole chat. */
   large(t) {
     const b = this.wasBig = this.big ?? this.wasBig, k = Math.min(((this.width ?? 800) - 64) / b.w, ((this.height ?? 600) - 110) / b.h, b.grow ? 1.8 : 1), size = { ...b, w: b.w * k, h: b.h * k };
-    return v_flex().id("kit-large").size_full().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_scroll_wheel((_e, cx) => cx.stop_propagation()).bg(`${t.background}f2`).on_click((_e, cx) => { this.big = null; cx.notify(); })
-      .child(h_flex().h(48).px(14).gap(6).flex_none().items_center().justify_end().children(b.list?.length > 1 ? [div().px(6).text_color(t.dim).child(T`${b.n + 1} of ${b.list.length}`)] : []).children(b.path ? [action(t, "kit-large-open", T("Open the file"), false, () => { this.big = null; if (this.now) this.open(this.now, b.path); })] : []).child(iconButton(t, "kit-large-close", "x", T("Close Esc"), (_e, cx) => { this.big = null; cx.notify(); }, 16)))
-      .child(h_flex().flex_1().min_h(0).relative().items_center().justify_center().pb(48).child(shot(t, "kit-large-pic", size, size.w, size.h).when(Boolean(b.path), el => el.on_mouse_down("right", () => store.fileMenu(resolve(this.now.cwd, b.path)))))
+    const path = b.path && resolve(this.now?.cwd ?? "", b.path);
+    return v_flex().id("kit-large").size_full()
+      .when(Boolean(path), el => el.on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); store.fileMenu(path); }))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_scroll_wheel((_e, cx) => cx.stop_propagation()).bg(`${t.background}f2`).on_click((_e, cx) => { this.big = null; cx.notify(); })
+      .child(h_flex().h(48).px(14).gap(6).flex_none().items_center().justify_end().children(b.list?.length > 1 ? [div().px(6).text_color(t.dim).child(T`${b.n + 1} of ${b.list.length}`)] : [])
+        .when(Boolean(path && store.imageCopy(path)), el => el.child(action(t, "kit-large-copy", T("Copy image"), false, () => store.copyImage(path))))
+        .children(b.path ? [action(t, "kit-large-open", T("Open the file"), false, () => { this.big = null; if (this.now) this.open(this.now, b.path); })] : []).child(iconButton(t, "kit-large-close", "x", T("Close Esc"), (_e, cx) => { this.big = null; cx.notify(); }, 16)))
+      .child(h_flex().flex_1().min_h(0).relative().items_center().justify_center().pb(48).child(shot(t, "kit-large-pic", size, size.w, size.h))
         .children(b.list?.length > 1 ? [this.turner(t, "left", b.n > 0, -1), this.turner(t, "right", b.n < b.list.length - 1, 1)].filter(Boolean) : []));
   }
   turner(t, side, can, d) {

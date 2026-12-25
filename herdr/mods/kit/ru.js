@@ -604,6 +604,8 @@ export default {
   "Split to the right": "Разделить вправо",
   "Split down": "Разделить вниз",
   "Open in Herdr": "Открыть в Herdr",
+  "Copy image": "Копировать изображение",
+  "Could not copy the image": "Не удалось скопировать изображение",
   "Copy file": "Копировать файл",
   "Could not copy the file": "Не удалось скопировать файл",
   "Could not show the file": "Не удалось показать файл",

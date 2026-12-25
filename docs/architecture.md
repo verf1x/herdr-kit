@@ -32,7 +32,7 @@ Two parts: the engine `herdr-kitd` in Rust and the mod `kit` inside the Herdr wi
 
 ## Window
 
-Right-click a file or picture before or after sending it and choose **Open in Herdr** to see it on the right. **Copy file** lets you paste the file into a folder. **Copy the path** puts its name and location on the clipboard as text. These copy commands and the file manager shortcut also appear in Files and Changes. On Linux, copying files requires wl-copy or xclip.
+Right-click a file or picture before or after sending it and choose **Open in Herdr** to see it on the right. **Copy file** lets you paste the file into a folder. **Copy the path** puts its name and location on the clipboard as text. These copy commands and the file manager shortcut also appear in Files and Changes. On Windows, **Copy image** puts the picture on the clipboard for pasting into an editor. The folder button calls Windows Shell to select the file in Explorer. On Linux, copying files requires wl-copy or xclip.
 
 Pure modules draw nothing and are checked in `tests/*.test.ts`. Put new logic in them, not in the drawing.
 

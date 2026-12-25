@@ -12,7 +12,7 @@ import { empty, Rows } from "./panel.js";
 import { dark } from "./plot.js";
 import { prose } from "./prose.js";
 import { columns, order, turn } from "./sheet.js";
-import { outside, revealed } from "./store.js";
+import { fileAction, fileMenu, outside, revealed } from "./store.js";
 import { resolve, unlinked, wrong } from "./talk.js";
 import { blank, copyButton, icon, iconButton, leaf, linked, lost, shown } from "./ui.js";
 
@@ -27,7 +27,7 @@ export const formOf = d => d.kind === "text" ? isMarkdown(d.path) ? "md" : /\.(m
 export const viewOf = form => ({ glyph: VIEWS[form][0], label: VIEWS[form][1] });
 /** What the button to another program says. */
 export const opener = d => d.kind === "dir" ? revealed() : /\.x?html?$/i.test(d.path) ? T("Open in the browser") : T("Open in its app");
-export const openOut = d => outside(d.full);
+export const openOut = d => d.kind === "dir" ? fileAction(d.full) : outside(d.full);
 
 export class Viewer {
   /** `show(path)`: opens a picture of a page; `go(d)`: what a press on a link does there. */
@@ -116,7 +116,7 @@ export class Viewer {
     const p = shown(this.engine, d.full, d.version), why = lost(d.full, d.version);
     if (!p) return why ? v_flex().flex_1().child(empty(t, why)) : h_flex().flex_1().p(PAD).child(blank(t, "kit-picture-wait", Math.max(40, w - PAD * 2), Math.min(320, h * 0.6)));
     const fit = Math.min(1, (w - PAD * 2) / (p.w || 1), (h - PAD * 2 - 30) / (p.h || 1)), k = d.whole ? 1 : fit, big = fit < 1;
-    const el = div().id("kit-picture").flex_none().when(big, x => x.cursor_pointer().on_click((_e, cx) => { d.whole = !d.whole; cx.notify(); }).tooltip(d.whole ? T("Fit") : T("Show at full size")))
+    const el = div().id("kit-picture").on_mouse_down("right", () => fileMenu(d.full, false)).flex_none().when(big, x => x.cursor_pointer().on_click((_e, cx) => { d.whole = !d.whole; cx.notify(); }).tooltip(d.whole ? T("Fit") : T("Show at full size")))
       .child(p.w ? image(`cache/kit/${p.name}`).w(Math.round(p.w * k)).h(Math.round(p.h * k)) : image(`cache/kit/${p.name}`).max_w_full().max_h_full());
     return v_flex().flex_1().min_h(0).child(d.whole && big ? div().flex_1().min_h(0).relative().child(div().id("kit-picture-all").absolute().inset_0().overflow_scroll().child(el)).child(Scrollbar.new("kit-picture-all").absolute().inset_0())
       : h_flex().flex_1().min_h(0).p(PAD).items_center().justify_center().child(el)).children(p.w ? [this.foot(t, `${p.w} × ${p.h}`)] : []);
