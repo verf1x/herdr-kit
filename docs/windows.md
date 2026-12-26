@@ -4,6 +4,8 @@ English · [Русский](windows.ru.md)
 
 ## Native Windows
 
+Click a link such as `D:/shop/app.ts:12` or `file:///D:/shop/app.ts#L12` in chat to open the file on the right at line 12.
+
 Windows runs Herdr Kit and its agents directly. Open the Herdr desktop app at least once, choose the local Windows machine and install your agent in Windows. The native engine uses PowerShell, Git for Windows and the programs on your Windows PATH. The optional web panel uses Node.js and an installed Chrome, Edge or Brave browser. Keep WSL only if you want to run Linux agents.
 
 From a checkout with a Windows Rust toolchain, open PowerShell in the repository and run

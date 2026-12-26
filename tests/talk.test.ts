@@ -120,6 +120,12 @@ test("a message of another thread is told from the person's own words", () => {
 
 test("every link leads into the window, but for what belongs to another program", () => {
   const page = (url: string) => ({ page: url });
+  for (const url of [
+    "D:/shop/my file.ts:12:3", "D:\\shop\\my file.ts:12", "/D:/shop/my%20file.ts#L12",
+    "file:///D:/shop/my%20file.ts#L12", "vscode://file/D:/shop/my%20file.ts:12",
+    "D:%5Cshop%5Cmy%20file.ts:12",
+  ]) expect(leads(url)).toEqual({ path: "D:/shop/my file.ts", line: 12 });
+  expect(leads("d:/shop/a.ts")).toEqual({ path: "d:/shop/a.ts", line: null });
   expect(leads("https://x.y/a")).toEqual(page("https://x.y/a"));
   expect(leads("localhost:3000/a?b")).toEqual(page("http://localhost:3000/a?b"));
   expect(leads("www.x.com")).toEqual(page("https://www.x.com"));

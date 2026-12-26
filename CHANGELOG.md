@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+- On Windows, chat links with a drive letter now open the file in Kit at the requested line. Previously they could open an empty Explorer window.
+
 ## [0.14.0] - 2026-12-26
 
 ### Added

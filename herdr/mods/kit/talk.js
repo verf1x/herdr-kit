@@ -220,6 +220,8 @@ export function leads(url) {
   if (/^https?:\/\//i.test(s)) return { page: s };
   if (/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(s)) return { page: `http://${s}` };
   if (/^www\.[^/\s]+\.[a-z]/i.test(s)) return { page: `https://${s}` };
+  // A Windows drive letter can look like a URL scheme.
+  if (/^[a-z]:(?:[\\/]|%2f|%5c)/i.test(s)) return place(s);
   // A link made for an editor is a link to the file.
   const file = EDITORS.exec(s)?.[1] ?? /^(?:idea|webstorm|pycharm|txmt|subl|mvim):\/\/open\/?\?(.*)$/i.exec(s)?.[1];
   if (absolute(file)) return place(file);
@@ -232,6 +234,8 @@ export function leads(url) {
 export function place(url) {
   let s = url.replace(/^file:\/\/(?:localhost)?/, "").replace(/#(?!L\d)[^#/]*$/, "");
   try { s = decodeURIComponent(s); } catch {}
+  // File and editor URLs can put a slash before the drive.
+  if (/^\/?[a-z]:[\\/]/i.test(s)) s = slash(s).replace(/^\//, "");
   const m = /^(.*?)(?:#L(\d+)(?:-L?\d+)?|:(\d+)(?:[:-]\d+)?)?$/.exec(s);
   return { path: m[1], line: Number(m[2] ?? m[3]) || null };
 }
