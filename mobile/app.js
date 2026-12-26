@@ -1,7 +1,10 @@
+import "./markdown-it.js";
+import { createRenderer } from "./markdown.js";
 import { activeModel, speedsOf, EFFORTS } from "./choice.js";
 import { ago, badges, base } from "./model.js";
 import { maxMB, maxBytes, partBytes } from "./limits.js";
 import { T, speak } from "./lang.js";
+const markdown = createRenderer(globalThis.markdownit);
 speak(navigator.language.split("-")[0]);
 document.documentElement.lang = navigator.language;
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
@@ -524,17 +527,9 @@ function update(d) {
   for (const i of items.values()) {
     const body = [i.text || i.tool?.title,i.files?.map(f=>f.name).join(", ")].filter(Boolean).join("\n");
     if (!body) continue;
-    const node = el("p",body,i.kind);
+    const node = i.kind === "text" ? el("div","","text") : el("p",body,i.kind);
     if (i.kind === "tool") node.prepend(icon("tool",16));
-    if (i.kind === "text") {
-      node.replaceChildren();
-      for (const part of body.split(/(\x60{3}[\s\S]*?\x60{3}|\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*)/g)) {
-        if (part.startsWith("\x60\x60\x60") && part.endsWith("\x60\x60\x60")) node.append(el("pre",part.slice(3,-3).replace(/^[\w+-]*\n/,"")));
-        else if (part.length>2 && part.startsWith("\x60") && part.endsWith("\x60")) node.append(el("code",part.slice(1,-1)));
-        else if (part.length>4 && part.startsWith("**") && part.endsWith("**")) node.append(el("b",part.slice(2,-2)));
-        else node.append(part);
-      }
-    }
+    if (i.kind === "text") node.innerHTML = markdown.render(body);
     if (i.kind==="tool" || i.kind==="think") {
       let group=nodes.at(-1);
       if (group?.tagName!=="DETAILS") {

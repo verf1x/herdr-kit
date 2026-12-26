@@ -9,10 +9,11 @@ import { maxBytes, partBytes } from "./limits.js";
 import { suits, activeModel, speedsOf } from "../herdr/mods/kit/choice.js";
 
 const assets = new Map();
-for (const name of ["index.html","app.js","limits.js","style.css","sw.js","app.webmanifest","192.png","512.png","choice.js","model.js","lang.js","ru.js","locale.js"]) {
+for (const name of ["index.html","app.js","markdown.js","limits.js","style.css","sw.js","app.webmanifest","192.png","512.png","choice.js","model.js","lang.js","ru.js","locale.js"]) {
   const dir = ["choice.js","model.js","lang.js","ru.js","locale.js"].includes(name) ? "../herdr/mods/kit/" : "./";
   assets.set("/" + name, readFileSync(new URL(dir + name, import.meta.url)));
 }
+assets.set("/markdown-it.js", readFileSync(new URL("./dist/markdown-it.min.js", import.meta.resolve("markdown-it"))));
 const types = {html:"text/html",js:"text/javascript",css:"text/css",webmanifest:"application/manifest+json",png:"image/png"};
 
 // Accept bytes only, never a path supplied by the phone. Keep the saved copy for chat history.

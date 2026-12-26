@@ -109,6 +109,8 @@ The same menu shows **Effort** and **Speed** when the model offers them. Tap a l
 
 To attach a file, tap the plus in the message field, choose one file up to 25 MB and add a message. The percentage shows how much the computer has received. A complete upload is saved under `pasted` in the Kit state folder. If the connection drops, check the thread before sending again. A retry starts the upload from the beginning. Update the VPS and the connector on each computer to use these features.
 
+Agent replies show Markdown headings, lists, quotes, links, tables and code. Swipe sideways inside a wide table or code block to see the rest. Copy keeps the original Markdown.
+
 ## Appearance
 
 **Match desktop** follows the selected computer's palette. The feed uses the first online computer with a palette. Before the first sync the phone uses its own appearance. Custom JSON themes supply their colors. Built-in themes without palette files use Graphite or Paper as a base.
