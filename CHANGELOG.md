@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+On the phone, change thread permissions, check context usage and see remaining plan limits. Agent actions appear as they run. Tap a row to read the result.
+
 Agent replies on the phone now render Markdown. Wide tables and code blocks scroll sideways within the reply.
 
 On your phone, tap the model below the message field to change reasoning effort and response speed for this thread.

@@ -174,6 +174,27 @@ nav button:active{background:var(--hover)}
 #sheet{max-height:80dvh;overflow:auto}
 details,button.copy{color:var(--muted);font-size:14px}
 summary{padding:8px 0;cursor:pointer}
-details[open]{border-left:2px solid var(--border);padding-left:12px}
+.work{margin:10px 0}
+.work>.text{color:var(--fg);font-size:16px;margin:9px 0}
+.work summary{list-style:none}
+.work summary::-webkit-details-marker{display:none}
+.work>summary:after{content:"";display:inline-block;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 0 2px 9px}
+.work[open]>summary:after{transform:rotate(45deg);margin-bottom:3px}
+.activity summary{display:flex;align-items:center;gap:8px;min-height:30px;padding:4px 0;line-height:1.45}
+.activity summary span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.activity svg,.activity .error{flex:none}
+.activity .bad svg{color:var(--red)}
+.activity .running svg{color:var(--accent);animation:activity 1.3s linear infinite}
+@keyframes activity{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.activity .running svg{animation:none}}
+.activity p{margin:4px 0 10px 23px;font:13px/1.5 ui-monospace,monospace;color:var(--fg)}
+#metrics,#metrics button{display:flex;align-items:center;gap:7px;min-width:0}
+#metrics{border-top:1px solid var(--border);margin-top:4px;justify-content:space-between}
+#metrics button{color:var(--muted);font-size:12px;padding:4px 0;min-height:32px}
+#access span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#access svg,#usage{flex:none}
+#usage{white-space:nowrap}
+#choices button div{flex:1;text-align:left}
+#choices button div small{margin:3px 0;white-space:normal}
 button.copy{min-height:35px;min-width:36px;margin:-12px 0 0 -7px}
 button.copy svg{width:16px;height:16px}
