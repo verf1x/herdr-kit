@@ -2,6 +2,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle, Scrollbar } from "gpui-base";
 import { checking, home, pickFiles, window } from "herdr";
+import { fileTools, menuFor, pictureFile } from "./file-tools.js";
+import { imageView } from "./image-view.js";
 import { Chats } from "./chats.js";
 import { action } from "./comments.js";
 import { bindKeys, chip, Composer } from "./composer.js";
@@ -19,14 +21,15 @@ import { down, Menus } from "./menus.js";
 import { appName, base, feedMenu, only } from "./model.js";
 import { prose } from "./prose.js";
 import { keep, known } from "./known.js";
-import { measured, zoom } from "./size.js";
+import { byRight, hearRight, measured, zoom } from "./size.js";
 import * as store from "./store.js";
 import { agentOf, here, modesOf, nameOf } from "./agents.js";
 import { EFFORTS, handover, letter, leads, parts, resolve, unlinked, upNext, within, wrong } from "./talk.js";
+import { Rail } from "./rail.js";
 import { Picker } from "./picker.js";
 import { FADE, GLIDE, MOVE, Motion, pill } from "./motion.js";
 import { changes, drop, output, Turn } from "./turn.js";
-import { icon, iconButton, line, linked, mark, pictures, relinked, shot, shown, programIcon, spinner } from "./ui.js";
+import { icon, iconButton, line, linked, mark, pictures, relinked, shown, programIcon, spinner } from "./ui.js";
 import { folderOf, startOf, there, where } from "./where.js";
 import { going, tray } from "./work.js";
 
@@ -71,6 +74,7 @@ export class Chat {
     this.said = store.said.reader(false); this.words = store.words.reader(false);
     if (!checking()) { bindKeys(cx); this.fresh.fields(); }
     this.picker = new Picker(this.engine, this.menus, d => this.hear("catalog", d));
+    this.rail = new Rail(this);
     this.query = InputState.new({ placeholder: T("Find in the chat") });
     if (checking()) { this.sample(cx); return; }
     this.query.on("change", (_e, cx) => this.search(cx));
@@ -209,6 +213,7 @@ export class Chat {
   /** A chat off screen isn't followed: the list tells when it finishes or asks. */
   leave() {
     if (this.at && this.at !== "new") this.unfollow(this.at);
+    this.rail.close(); this.jumping = null;
     this.now?.selections?.clear();
     this.menus.now = this.big = this.found = null;
   }
@@ -236,6 +241,7 @@ export class Chat {
       // The agent shows something: beside its own conversation only, and the keyboard stays where it is.
       if (d.show) { if (p === this.now && store.chatShown()) this.present(p, d.show); return false; }
       const { first, done } = p.hear(d);
+      this.rail.update(p, d);
       p.agent = p.state?.agent ?? p.agent;
       // The way there folds itself when the answer is ready.
       if (done && !p.open.has(done)) p.seats.get(done)?.motion.flip(done);
@@ -305,7 +311,7 @@ export class Chat {
   }
   /** Draws the chat itself. What is asked for during a press in a view inside a view may redraw only that view: then the chat's own clock does it. */
   again() { this.cx.notify(); this.stale = true; }
-  show(pic) { this.big = pic; this.again(); }
+  show(pic) { this.focus.focus(); this.big = pic; this.again(); }
   /** Puts the turns over the mark without a move of what is under it. A scroll told from here comes a frame late, so:
    *  0 – they are laid out unseen, to be measured; 1 – they are in their place, and everything is drawn as much higher as they are tall;
    *  2 – the scroll is told, and Herdr itself takes the shift away on the frame that comes with it. */
@@ -321,7 +327,7 @@ export class Chat {
   /** How much of the conversation is cut above because its place got lower. */
   cut(p) { return p.foot === undefined ? 0 : Math.max(0, Math.round(p.scroll.viewport_size().height - (this.height ?? 0) + p.foot)); }
   /** Back to the end, and to a few turns. */
-  home(p) { p.stick = true; p.lid = 0; p.shown = TURNS; p.tail = 0; p.mark = null; p.scroll.scroll_to_item(END); }
+  home(p) { this.jumping = null; p.stick = true; p.lid = 0; p.shown = TURNS; p.tail = 0; p.mark = null; p.scroll.scroll_to_item(END); }
   /** Stays at the end while new text comes, until the person scrolls up. */
   watch(cx) {
     if (this.stale) { this.stale = false; cx.notify(); }
@@ -333,6 +339,7 @@ export class Chat {
     if (p.peek && this.menus.now === "jobs" && Date.now() - p.peek.at > 1500) this.read(cx, p);
     const s = p.scroll, left = under(s), size = `${s.content_size().height} ${s.viewport_size().height}`;
     if (this.watched(p) && this.settle(p)) cx.notify();
+    if (this.rail.moved(p)) cx.notify();
     if (Date.now() - (p.wheel ?? 0) <= 100) return;
     // Grown (or the room for it shrank) under a view that follows it: go after it.
     if (p.stick && left > 1 && p.size !== size) { p.size = size; s.scroll_to_item(END); cx.notify(); }
@@ -393,6 +400,7 @@ export class Chat {
   // Search in the conversation, in what isn't loaded here as well
 
   look(cx) { if (this.now?.id === "new" || !this.now) return;
+    this.rail.close();
     this.found ??= { hits: [], n: 0 }; this.query.focus(); this.search(cx); }
   unfind(p) { this.found = null; if (p.mark) p.mark = { ...p.mark, hit: null }; this.query.set_value(""); p.composer.focus(); }
   search(cx) {
@@ -417,16 +425,19 @@ export class Chat {
   }
   /** Brings one item to the top of the view, loading and unfolding what hides it. */
   jump(cx, p, id, back) {
+    const token = this.jumping = {}, current = () => this.jumping === token && p === this.now;
     return new Promise(done => cx.spawn(async cx => {
+      p.lift = null;
       p.stick = false; p.wheel = Date.now() + 800;
       if (!p.index.has(id) && back > p.items.length) {
-        p.limit = back + 40;
+        p.limit = Math.max(p.limit, back + 40);
         const landed = new Promise(r => { p.landed = r; });
         await this.engine.call("chat.open", { chat: p.id, limit: p.limit }).catch(() => {});
         await Promise.race([landed, cx.sleep(1500)]);
       }
+      if (!current()) return done();
       const list = p.turns, at = list.findIndex(x => x.user?.id === id || x.rest.some(i => i.id === id));
-      if (at < 0) return done();
+      if (at < 0) { this.failed = T("Could not load that message"); cx.notify(); return done(); }
       const x = list[at];
       Object.assign(p, around(list.length, Math.max(0, at - 1), TURNS));
       if (x.steps.some(i => i.id === id)) p.open.add(x.id);
@@ -437,8 +448,10 @@ export class Chat {
       const over = this.found ? 100 : 60, to = y => { p.mark = markAt(x, { y, hit: id }); if (this.settle(p)) cx.notify(); p.scroll.scroll_to_item(MARK); cx.notify(); };
       to(p.scroll.viewport_size().height - over);
       await cx.sleep(120);
+      if (!current()) return done();
       to(-over - this.cut(p));
       await cx.sleep(20);
+      if (!current()) return done();
       if (this.settle(p)) cx.notify();
       done();
     }));
@@ -593,15 +606,21 @@ export class Chat {
     cx.spawn(async cx => { await cx.sleep(400); if (this.warmed.key === key) this.engine.call("chat.prepare", a).catch(() => {}); });
   }
 
+  places(p, path) { return path.startsWith("~/") ? [home() + path.slice(1)] : [...new Set([resolve(p.cwd, path), resolve(this.beside(p), path)])]; }
   /** `path` as the agent wrote it: from the folder it works in, or from the root of its checkout. Wherever the file lies, it opens on the right. */
-  open(p, path, line) {
-    const top = this.beside(p), all = path.startsWith("~/") ? [home() + path.slice(1)] : [...new Set([resolve(p.cwd, path), resolve(top, path)])], [first, ...or] = all.map(f => within(top, f));
-    store.openFile(top, first, { or, ...(line ? { a: line } : {}) });
+  open(p, path, line, suffix) {
+    const top = this.beside(p), [first, ...or] = this.places(p, path).map(f => within(top, f));
+    store.openFile(top, first, { or, a: line, suffix });
   }
   go(p, url) {
     const to = leads(url);
-    if (to?.path) this.open(p, to.path, to.line); else if (to) store.openLink(url);
+    if (to && byRight()) this.linkMenu(p, to.path ? { paths: this.places(p, to.path), line: to.line, suffix: to.suffix, linked: true } : { url: to.page ?? to.out });
+    else if (to?.path) this.open(p, to.path, to.line, to.suffix); else if (to) store.openLink(url);
   }
+
+  linkMenu(p, what) { if (p === this.now && !this.big) store.linkMenu(this.engine, { root: this.beside(p), ...what }); }
+  /** A right click on a file outside of the text. */
+  fileMenu(p, path) { return (_e, cx) => { cx.stop_propagation(); this.linkMenu(p, { paths: this.places(p, path) }); }; }
 
   // Drawing
 
@@ -625,14 +644,16 @@ export class Chat {
     const w = this.words(() => Boolean(p));
     if (w) cx.spawn(async cx => { await cx.sleep(1); if (w.first) { p.composer.set(w.text + p.composer.held.text); p.composer.focus(); this.again(); } else this.say(p, w.text); cx.notify(); });
     const copySelection = cx => {
+      if (this.big) { cx.stop_propagation(); store.fileAction("image", pictureFile(this.big)); return; }
       const text = p?.selections?.copy(p.index);
       if (!text) return cx.propagate();
       cx.write_to_clipboard(text);
       cx.stop_propagation();
     };
-    const root = measured(v_flex().id("kit-chat").size_full().min_h(0).relative().bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.focus)
+    const root = measured(hearRight(v_flex().id("kit-chat")).size_full().min_h(0).relative().bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.focus)
       // A press on the text leaves the keyboard here: what is typed next still belongs in the field.
       .key_context("KitChat").on_action("kit_find", (_e, cx) => { this.look(cx); cx.notify(); })
+      .on_action("kit_prompts", (_e, cx) => this.rail.find(cx, p))
       .on_action("kit_copy_selection", (_e, cx) => copySelection(cx))
       .on_key_down((e, cx) => {
         if (!p || !this.focus.is_focused()) return;
@@ -654,30 +675,42 @@ export class Chat {
   }
   /** One picture over the whole chat. */
   large(t) {
-    const b = this.wasBig = this.big ?? this.wasBig, k = Math.min(((this.width ?? 800) - 64) / b.w, ((this.height ?? 600) - 110) / b.h, b.grow ? 1.8 : 1), size = { ...b, w: b.w * k, h: b.h * k };
-    return v_flex().id("kit-large").size_full().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_scroll_wheel((_e, cx) => cx.stop_propagation()).bg(`${t.background}f2`).on_click((_e, cx) => { this.big = null; cx.notify(); })
-      .child(h_flex().h(48).px(14).gap(6).flex_none().items_center().justify_end().children(b.list?.length > 1 ? [div().px(6).text_color(t.dim).child(T`${b.n + 1} of ${b.list.length}`)] : []).children(b.path ? [action(t, "kit-large-open", T("Open the file"), false, () => { this.big = null; if (this.now) this.open(this.now, b.path); })] : []).child(iconButton(t, "kit-large-close", "x", T("Close Esc"), (_e, cx) => { this.big = null; cx.notify(); }, 16)))
-      .child(h_flex().flex_1().min_h(0).relative().items_center().justify_center().pb(48).child(shot(t, "kit-large-pic", size, size.w, size.h))
-        .children(b.list?.length > 1 ? [this.turner(t, "left", b.n > 0, -1), this.turner(t, "right", b.n < b.list.length - 1, 1)].filter(Boolean) : []));
+    const b = this.wasBig = this.big ?? this.wasBig, width = this.width ?? 800;
+    const file = { ...pictureFile(b), root: this.now && this.beside(this.now), current: true };
+    const close = (_e, cx) => { this.big = null; cx.notify(); };
+    const room = { w: Math.max(1, width - 32), h: Math.max(1, (this.height ?? 600) - 96) };
+    const { body, controls } = imageView(t, "kit-large-pic", b, room, b, menuFor(file));
+    return v_flex().id("kit-large").size_full().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_scroll_wheel((_e, cx) => cx.stop_propagation()).bg(t.background)
+      .child(h_flex().h(48).px(14).gap(6).flex_none().items_center()
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).tooltip(file.path).child(base(file.path)))
+        .child(iconButton(t, "kit-large-open", "panel-right", T("Open in Herdr"), (_e, cx) => { close(_e, cx); if (this.now) this.open(this.now, file.path); }))
+        .child(fileTools(t, "kit-large", file, width - 190))
+        .child(iconButton(t, "kit-large-close", "x", T("Close Esc"), close, 16)))
+      .child(h_flex().flex_1().min_h(0).relative().items_center().justify_center().on_click(close).child(body)
+        .children(b.list?.length > 1 ? [this.turner(t, "left", b.n > 0, -1), this.turner(t, "right", b.n < b.list.length - 1, 1)].filter(Boolean) : []))
+      .child(h_flex().h(48).flex_none().items_center().gap(10).px(16).text_color(t.dim).text_size(12)
+        .child(div().flex_1().min_w(0).truncate().child(b.w ? `${b.w} × ${b.h}` : ""))
+        .children(b.list?.length > 1 ? [div().flex_none().child(T`${b.n + 1} of ${b.list.length}`)] : []).child(controls));
   }
   turner(t, side, can, d) {
     if (!can) return null;
     const b = h_flex().id(`kit-large-${side}`).size(36).items_center().justify_center().rounded(18).border_1().border_color(t.border).bg(t.popover).text_color(t.muted).cursor_pointer().hover(s => s.text_color(t.foreground)).accessibility_label(d < 0 ? T("Previous") : T("Next"))
       .on_click((_e, cx) => { cx.stop_propagation(); this.leaf(d); cx.notify(); }).child(icon(`chevron-${side}`, 16));
-    return (d < 0 ? h_flex().left(16) : h_flex().right(16)).absolute().top(0).bottom(48).items_center().child(b);
+    return (d < 0 ? h_flex().left(16) : h_flex().right(16)).absolute().top(0).bottom(0).items_center().child(b);
   }
   /** Puts words into the field, after what is there: the person sends them. */
   say(p, text) {
     p.composer.set([p.composer.text, text].filter(Boolean).join("\n\n")); p.composer.focus(); this.again();
   }
   /** What pictures and diagrams in a text need. */
-  media(p) { return p.media ??= { engine: this.engine, cwd: p.cwd, show: b => this.show(b), link: s => linked(this.engine, [...new Set([p.cwd, this.top(p)])], s) }; }
+  media(p) { return p.media ??= { engine: this.engine, cwd: p.cwd, root: this.beside(p), show: b => this.show(b), go: url => this.go(p, url), link: s => linked(this.engine, [...new Set([p.cwd, this.top(p)])], s) }; }
   finder(t) {
     const f = this.found, key = (el, name, run) => el.on_action(name, (_e, cx) => { run(cx); cx.notify(); });
     let field = div().flex_1().min_w(0).key_context("KitFind").child(Input.new(this.query).w_full().h(28).text_size(13).text_color(t.foreground));
     field = key(field, "kit_find_next", cx => this.step_find(cx, -1)); field = key(field, "kit_find_back", cx => this.step_find(cx, 1)); field = key(field, "kit_find_close", () => this.unfind(this.now));
     return h_flex().id("kit-finder").w(Math.min(330, this.wide)).h(38).pl(11).pr(6).gap(3).items_center().rounded(12).border_1().border_color(t.border).bg(t.popover).shadow_lg()
       .child(icon("search", 13).text_color(t.dim)).child(field).child(div().flex_none().px(4).text_size(12).text_color(t.dim).child(f.q ? f.hits.length ? T`${f.hits.length - f.n} of ${f.hits.length}` : T("None found") : ""))
+      .child(iconButton(t, "kit-find-prompts", "clock", tip(T("Find your messages"), "prompts"), (_e, cx) => this.rail.find(cx, this.now)))
       .child(iconButton(t, "kit-find-up", "arrow-up", T("Earlier ↵"), (_e, cx) => { this.step_find(cx, -1); cx.notify(); }, 14)).child(iconButton(t, "kit-find-down", "arrow-down", T("Later ⇧↵"), (_e, cx) => { this.step_find(cx, 1); cx.notify(); }, 14))
       .child(iconButton(t, "kit-find-close", "x", T("Close Esc"), (_e, cx) => { this.unfind(this.now); cx.notify(); }, 13));
   }
@@ -773,10 +806,11 @@ export class Chat {
     if (p.stick) p.held = Math.max(p.held ?? 0, Math.min(tall.older + tall.body + (p.lid ?? 0) + 1, p.scroll.viewport_size().height));
     const view = v_flex().size_full().relative().overflow_hidden().justify_end()
       .child(v_flex().id(`kit-feed-${p.id}`).w_full().flex_1().min_h(p.held ?? 0).overflow_y_scroll().track_scroll(p.scroll)
-        .on_mouse_down("right", (_e, cx) => this.threadMenu(cx, p))
+        .on_mouse_up("right", (_e, cx) => this.threadMenu(cx, p))
         .on_scroll_wheel((e, cx) => { p.wheel = Date.now(); if (e.delta.y > 0 && p.stick && p.scroll.content_size().height > p.scroll.viewport_size().height + 1) { p.stick = false; cx.notify(); } if (this.watched(p) && this.settle(p)) cx.notify(); })
         .child(div().w_full().flex_none().h(p.lid ?? 0).transition("height", MOVE)).child(row("older", older)).child(div().h(0).flex_none().relative().top(p.mark?.y ?? 0)).child(row("body", body)).child(div().h(1).flex_none()))
       .child(Scrollbar.vertical(`kit-feed-${p.id}`).absolute().inset_0())
+      .children(!this.found && p === this.now ? this.rail.render(t, p, Math.max(0, p.scroll.viewport_size().height - this.cut(p)), this.width ?? 800) : [])
       .children(this.found && p === this.now ? [this.motion.enter("finder", this.finder(t), { rise: -6, top: 8, how: FADE, place: x => x.absolute().right(16) })] : [])
       .children(p !== this.now ? [] : this.motion.presence("end", !p.stick && under(p.scroll) > 40, () => h_flex().w_full().justify_center().child(h_flex().id("kit-end").size(30).items_center().justify_center().rounded(15).border_1().border_color(t.border).bg(t.popover).shadow_lg().text_color(t.muted).cursor_pointer().hover(s => s.text_color(t.foreground))
         .tooltip(T("To the last message")).accessibility_label(T("To the last message")).on_click((_e, cx) => { this.home(p); this.settle(p); cx.notify(); }).child(icon("arrow-down", 15))), { rise: 0, how: FADE, place: x => x.absolute().left(0).right(0).bottom(8) }));

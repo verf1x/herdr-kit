@@ -16,7 +16,8 @@ import { measured, zoom } from "./size.js";
 import * as store from "./store.js";
 import { loginOf, nameOf, other } from "./agents.js";
 import { agentsOf, isAgent, letter, parts, summary, took } from "./talk.js";
-import { blank, coming, copyButton, icon, iconButton, line, programIcon, shot, shown, spinner, tone } from "./ui.js";
+import { thumbnail } from "./file-tools.js";
+import { blank, coming, copyButton, icon, iconButton, line, programIcon, shown, spinner, tone } from "./ui.js";
 import { Visual } from "./visual.js";
 import { agentRow, letterRow, status, trouble } from "./work.js";
 
@@ -160,7 +161,7 @@ export class Turn extends View {
       const pic = shown(this.chat.engine, path, at), key = `pic-${p.id}-${id}-${n}`;
       if (!pic && coming(path, at)) seat.waits = true;
       if (!pic) return coming(path, at) ? [blank(t, `${key}-wait`, Math.min(width, h * 1.5, 300), Math.min(h, 200))] : [];
-      return [this.motion.enter(key, shot(t, `kit-${key}`, pic, width, h, () => this.chat.show({ ...pic, path, list, n, at })), { rise: 0, place: x => x.flex_none() })];
+      return [this.motion.enter(key, thumbnail(t, `kit-${key}`, pic, width, h, () => this.chat.show({ ...pic, path, list, n, at }), { path, root: this.chat.beside(p) }), { rise: 0, place: x => x.flex_none() })];
     });
     return all.length ? h_flex().w_full().flex_wrap().gap(8).children(all) : null;
   }
@@ -169,7 +170,7 @@ export class Turn extends View {
     const l = letter(u.text);
     if (l) {
       // A task is what the thread is about; an answer the agent tells in its own words.
-      const key = `l-${u.id}`, open = p.open.has(key) !== ["task", "start", "handoff"].includes(l.kind), to = this.chat.chats.list.find(c => c.id === l.id);
+      const key = `l-${u.id}`, open = p.open.has(key) !== (l.next === undefined && ["task", "start", "handoff"].includes(l.kind)), to = this.chat.chats.list.find(c => c.id === l.id);
       return letterRow(t, p, u, l, { open, menu: this.messageMenu(p, u, l.text), width: this.chat.wide, motion: this.motion, go: url => this.chat.go(p, url), flip: () => this.unfold(p, key), visit: to ? () => store.goTo(to, this.chat.threads()) : null });
     }
     const key = `m-${u.id}`, long = u.text.length > 900 || u.text.split("\n").length > 14, open = p.open.has(key);
@@ -185,8 +186,8 @@ export class Turn extends View {
     ].filter(Boolean));
     return v_flex().id(`kit-user-${u.id}`).w_full().items_end().gap(7).on_hover((on, cx) => { if (on) this.over = u.id; else if (this.over === u.id) this.over = null; else return; cx.notify(); })
       .children(pics.length ? [this.pics(t, p, u.id, pics.map(f => f.path), pics.length > 1 ? 140 : 220)].filter(Boolean).map(el => el.justify_end()) : [])
-      .when(rest.length > 0, el => el.child(h_flex().w_full().flex_wrap().justify_end().gap(8).children(rest.map((f, i) => chip(t, `kit-sent-${u.id}-${i}`, f, { engine: this.chat.engine, open: () => this.chat.open(p, f.path) })))))
-      .when(Boolean(u.text), el => el.child(h_flex().w_full().justify_end().items_end().gap(6).child(tools).child(v_flex().min_w(bubble.min).max_w(bubble.max).when(p.mark?.hit === u.id && Boolean(this.chat.found), el => el.border_1().border_color(t.accent)).px(bubble.pad).py(9).gap(4).rounded(16).bg(t.raised).child(prose(t, `kit-mine-${u.id}`, text, url => this.chat.go(p, url), bubble.inside, null, { menu: this.messageMenu(p, u) }))
+      .when(rest.length > 0, el => el.child(h_flex().w_full().flex_wrap().justify_end().gap(8).children(rest.map((f, i) => chip(t, `kit-sent-${u.id}-${i}`, f, { engine: this.chat.engine, open: f.path && (() => this.chat.open(p, f.path)), menu: f.path && this.chat.fileMenu(p, f.path) })))))
+      .when(Boolean(u.text), el => el.child(h_flex().w_full().justify_end().items_end().gap(6).child(tools).child(v_flex().min_w(bubble.min).max_w(bubble.max).when(p.mark?.hit === u.id && Boolean(this.chat.found), el => el.border_1().border_color(t.accent)).px(bubble.pad).py(9).gap(4).rounded(16).bg(t.raised).child(prose(t, `kit-mine-${u.id}`, text, url => this.chat.go(p, url), bubble.inside, this.chat.media(p), { menu: this.messageMenu(p, u) }))
         .when(long, el => el.child(div().id(`kit-more-${u.id}`).text_size(12.5).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground)).on_click((_e, cx) => { this.unfold(p, key); cx.notify(); }).child(open ? T("Collapse") : T("Show in full")))))))
       .children([this.motion.slot(`unread-${u.id}`, u.unread, () => h_flex().w_full().justify_end().child(h_flex().id(`kit-unread-${u.id}`).h(18).pr(4).gap(6).items_center().text_size(12).text_color(t.dim).tooltip(T("It's sent. The agent looks at new messages between its steps, a long command holds it up")).child(icon("clock", 12)).child(T("The agent hasn't read it yet"))))].filter(Boolean));
   }
@@ -195,7 +196,7 @@ export class Turn extends View {
     return {
       selections, item: item.id, color: `${theme().accent}40`,
       open: (cx, code) => this.chat.threadMenu(cx, p, {
-        message, code, selection: selections.message(item.id),
+        message, code, through: item.id, selection: selections.message(item.id),
       }),
     };
   }
@@ -214,6 +215,10 @@ export class Turn extends View {
     const words = fresh ? { text: x.user.text, files: (x.user.files ?? []).map(f => f.path), instead: x.user.id } : { text: T("Go on from where you stopped"), files: [] };
     const next = other(p.agent), go = (cx, before) => { p.stick = true; cx.spawn(cx => this.chat.guard(cx, async () => { await before?.(); await this.chat.engine.call("chat.send", { chat: p.id, ...words }); })); };
     return trouble(t, p, i, last, { fresh, again: cx => go(cx),
+      handoff: () => {
+        const row = this.chat.threads().find(r => r.kind === "past" && r.chat === p.id && r.active);
+        if (row && !row.elsewhere) store.openHandoff({ ...row, limit: true });
+      },
       swap: next && { name: nameOf(next), run: cx => go(cx, () => this.chat.hire(p, next)) },
       terminal: () => store.start(p.state.project ?? p.cwd, loginOf(p.agent), p.cwd) });
   }
@@ -243,7 +248,7 @@ export class Turn extends View {
       x.now && x.st === "run" && div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(only(x.now)),
       x.back && div().flex_none().text_size(12).text_color(t.dim).child(T("in the background")),
       bad && div().flex_none().text_size(12).text_color(t.blocked).child(T("failed")), x.st === "stopped" && div().flex_none().text_size(12).text_color(t.dim).child(T("stopped")),
-    ].filter(Boolean), read && !x.pics ? () => this.chat.open(p, x.path) : flip, x.st === "run" && !x.back)), x.pics?.length > 0 && div().pl(21).pt(3).pb(7).children([this.pics(t, p, i.id, x.pics, x.icon === "image" || open ? 420 : 96, i.end ?? i.ts)].filter(Boolean)), !(read && x.pics) && this.motion.fold(i.id, open, () => this.detail(t, p, i))].filter(Boolean);
+    ].filter(Boolean), read && !x.pics ? () => this.chat.open(p, x.path) : flip, x.st === "run" && !x.back).when(Boolean(x.path), el => el.on_mouse_up("right", this.chat.fileMenu(p, x.path)))), x.pics?.length > 0 && div().pl(21).pt(3).pb(7).children([this.pics(t, p, i.id, x.pics, x.icon === "image" || open ? 420 : 96, i.end ?? i.ts)].filter(Boolean)), !(read && x.pics) && this.motion.fold(i.id, open, () => this.detail(t, p, i))].filter(Boolean);
   }
   detail(t, p, i) {
     const x = i.tool, rows = (x.diff ?? []).filter(r => r.k !== "h" || r.s);
@@ -258,7 +263,7 @@ export class Turn extends View {
   /** What the turn changed; a press shows the difference on the right. */
   edited(t, p, x) {
     const key = `f-${x.id}`, all = p.open.has(key), shown = all ? x.files : x.files.slice(0, 4);
-    return h_flex().w_full().flex_wrap().gap(6).children([...shown.map(f => h_flex().id(`kit-edited-${x.id}-${f.path}`).h(27).max_w(280).px(9).gap(7).items_center().rounded(8).border_1().border_color(t.border).cursor_pointer().text_size(12.5).hover(s => s.bg(t.hover)).tooltip(f.path)
+    return h_flex().w_full().flex_wrap().gap(6).children([...shown.map(f => h_flex().id(`kit-edited-${x.id}-${f.path}`).h(27).max_w(280).px(9).gap(7).items_center().rounded(8).border_1().border_color(t.border).cursor_pointer().text_size(12.5).hover(s => s.bg(t.hover)).tooltip(f.path).on_mouse_up("right", this.chat.fileMenu(p, f.path))
       .on_click(() => { const top = this.chat.beside(p); if (f.path.startsWith(`${top}/`)) store.openChange(top, f.path.slice(top.length + 1)); else this.chat.open(p, f.path); })
       .child(icon("file-text", 12).text_color(t.dim)).child(div().min_w(0).truncate().child(base(f.path)))
       .children([f.add > 0 && div().flex_none().text_color(t.ansi2).child(`+${f.add}`), f.del > 0 && div().flex_none().text_color(t.ansi1).child(`−${f.del}`)].filter(Boolean))),
