@@ -18,6 +18,7 @@ What the owner chose and why. A new decision goes at the end of its section with
 - **Windows without a WSL requirement** (25.12.2026). We build a native `herdr-kitd.exe` for local agents and keep the Linux build for agents in WSL. Before, it was WSL only; the native build came from a contributor ([#4](https://github.com/KirillSachkov/herdr-kit/pull/4)).
 - **A phone goes through the person's own VPS** (25.12.2026, [#5](https://github.com/KirillSachkov/herdr-kit/pull/5)): there is no server of ours, the engine listens on `127.0.0.1` as before, and nothing of it runs until the person sets it up.
 - **A tool of another program lives with that program** (25.12.2026). The Skills tab is for those who have the skill library, so its project ships, installs and removes it; the general build knows nothing about skills. The kit only gives a place in the panel, see [architecture](architecture.md#tabs-of-other-mods).
+- **Two equal mobile clients for Herdr Kit** (27.12.2026). The PWA and Android share [one protocol](adr/0001-mobile-clients.md) so users can resume work on either client. A Rust gateway and relay will remove the Node.js dependency. The [mobile plan](mobile-design.md) extends the VPS route with direct local access. Keep the protocol reusable by a future Herdr fork. Building that fork is outside this project.
 
 ## Window
 
