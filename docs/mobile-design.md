@@ -101,7 +101,7 @@ Android defaults to adaptive mode. Try to stay connected while agents work and s
 
 Evict old unpinned attachments first, then history from long-unopened threads, then old messages from the remaining threads. Automatic eviction always skips pinned threads, drafts and pending messages. If space is still short, warn the user and offer to raise the limit or free storage.
 
-Publish signed APKs through the fork's GitHub Releases. Offer stable and experimental channels, automatic update checks, release notes and server compatibility checks. Require system confirmation for installation. Installation works without Google Play.
+Plan to distribute signed APKs through upstream GitHub Releases after upstream acceptance. Offer stable and experimental channels, automatic update checks, release notes and server compatibility checks. Require system confirmation for installation. Installation works without Google Play.
 
 ## Mobile server
 
@@ -170,3 +170,25 @@ Provide a single install script that configures nginx, TLS and systemd and tests
 | `herdr-relay logs` | Service logs |
 | `herdr-relay doctor` | Configuration and connectivity checks |
 | `herdr-relay rollback` | Restore a compatible version |
+
+## Update source and versions
+
+Develop and test in the fork. Plan to contribute changes to [KirillSachkov/herdr-kit](https://github.com/KirillSachkov/herdr-kit). Keep it as the default installation and update source. Upstream distribution depends on maintainer acceptance. Until then, use fork builds for testing.
+
+| Component | Version |
+| --- | --- |
+| Herdr Kit | The project's own semantic version |
+| PWA, Android and Relay | Year, month and day, then daily build number. For example, 26.1228.1 is the first build on 28 December 2026 |
+| Protocol | Separate number, supporting the current and previous versions |
+
+Use Herdr Kit as the app name and com.verf1x.herdrkit as the Android application ID. Select Stable (tested releases), Preview (prereleases) or Main (latest successful main build) independently for computer, phone and VPS. Check Main artifact availability separately from branch test results.
+
+## Development and verification
+
+Follow the ten rollout stages above. Split each stage into linked issues with dependencies, acceptance criteria and checks. Keep issues and development PRs in the fork. Use a branch per task and separate worktrees for concurrent work. The agent takes an agreed task, implements it, runs checks, fixes failures, arranges independent review and updates documentation. The owner decides when to merge. Discuss architecture changes beyond the plan separately.
+
+Compare against current upstream first. Version 0.21.0 already introduced continuous history and reading position restoration. Verify these on the latest version and measure remaining delays before redesigning them. Retain the 0.20.0 measurements as historical context.
+
+- Check affected components on Windows, Linux and macOS. Run Rust tests and Clippy, PWA tests, Android builds and tests, protocol compatibility and SQLite migration checks according to the PR scope. Compare performance for mobile architecture changes.
+- Test clean installation, upgrades and rollback before release. Run long load tests on a schedule and on demand. Schedule dependency checks.
+- Prepare the version in a dedicated PR. On a release tag, build Windows, Linux and macOS packages for x64 and ARM64, the signed APK, Linux Relay and PWA archive. Include checksums, actual component versions and English and Russian release notes.
