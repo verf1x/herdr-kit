@@ -21,6 +21,7 @@ What the owner chose and why. A new decision goes at the end of its section with
 - **Two equal mobile clients for Herdr Kit** (27.12.2026). The PWA and Android share [one protocol](adr/0001-mobile-clients.md) so users can resume work on either client. A Rust gateway and relay will remove the Node.js dependency. The [mobile plan](mobile-design.md) extends the VPS route with direct local access. Keep the protocol reusable by a future Herdr fork. Building that fork is outside this project.
 - **VPS only for now** (27.12.2026). Defer the direct route above to focus recovery on one route. The computer owns history and acknowledges submissions. Clients catch up on events and reconcile pending messages to avoid duplicate work. Protobuf adoption depends on measured gains and compatibility.
 - **Feature parity for the PWA and Android** (27.12.2026). Test both clients against the same scenarios to keep their features aligned. Use Kotlin and Compose for Android integration. Prototype a shared Rust library first. Allow optional FCM and Web Push notifications to reach background clients. Chat content stays on the VPS route. See the [client plan](mobile-design.md).
+- **Migrate the mobile server to Rust in stages** (27.12.2026). To keep a working version and measure each change, benchmark and optimize the current client first. Then integrate the gateway into the engine and migrate the relay separately. The [migration plan](mobile-design.md) preserves running agents and checks compatibility at every stage.
 
 ## Window
 

@@ -75,3 +75,46 @@ Android defaults to adaptive mode. Try to stay connected while agents work and s
 Evict old unpinned attachments first, then history from long-unopened threads, then old messages from the remaining threads. Automatic eviction always skips pinned threads, drafts and pending messages. If space is still short, warn the user and offer to raise the limit or free storage.
 
 Publish signed APKs through the fork's GitHub Releases. Offer stable and experimental channels, automatic update checks, release notes and server compatibility checks. Require system confirmation for installation. Installation works without Google Play.
+
+## Mobile server
+
+Run the gateway inside herdr-kitd. Separate gateway, transport, sync, sessions, notifications and transfers in src/mobile/. Run herdr-relay separately on the VPS. Put protocol, the mobile-core prototype and relay in crates/. Keep the clients in mobile/ and android/.
+
+| Queue | Traffic |
+| --- | --- |
+| Critical | Stop agent, permissions, access revocation |
+| High | Outgoing messages, agent replies and questions |
+| Normal | History, status and project lists |
+| Background | Files, images and prefetching |
+
+Verify that a user can promptly stop an agent during a large transfer. Preserve ordering between dependent events. Batch text and state changes at 16–50 ms intervals depending on network quality. Send completion and important events immediately. Clients update only changed Markdown and syntax highlighting blocks.
+
+## History and recovery
+
+- Request the latest 50 messages on open. Fetch older pages separately and prefetch the next near the top. Render the visible range with a small buffer. Index available history for search. Remove the 2,000-item viewing cap. The first page size is independent of local cache size.
+- On the computer, use SQLite in WAL mode for the event journal, accepted command IDs, device sync positions, transfer state and cache metadata. Keep Claude and Codex session files read-only.
+- Start with seven days of events subject to a size cap. Send a snapshot if required events have expired. Decide the command deduplication period separately from event retention.
+- Update the VPS and clients independently. Negotiate the protocol version and restore the session on connect. Preserve active agents and unanswered questions. Defer engine upgrades if a safe handover is unavailable. Test rollback of compatible server components.
+
+## Files and media
+
+Start with a configurable 250 MiB file transfer limit. Apply the selected agent's own limits to attachments. Transfer several chunks concurrently, adapt chunk sizes and control file bandwidth separately. Support cancellation, retries, resuming after interruptions and integrity checks.
+
+Generate and cache thumbnails on Windows, Linux and macOS. Fetch originals on demand. Display images progressively and offer original or reduced uploads. Start video previews before the full download where the format allows.
+
+## Bench and rollout
+
+Compare baseline and candidate on matched data for latency, memory, CPU and traffic. Check for lost messages and duplicate task starts. Cover a 50,000-message conversation, 1,000 threads, 20 active agents, 10 devices, 300 ms network latency, 5% packet loss, a 30-minute disconnect, a 250 MiB file and a 24-hour continuous run.
+
+Check performance and compatibility at every stage and retain a working version.
+
+1. Build the bench, define metrics and record the baseline.
+2. Optimize the existing PWA and Node.js components.
+3. Integrate the Rust gateway into the engine.
+4. Move the VPS relay to Rust.
+5. Implement sync and evaluate the new protocol against the criteria above.
+6. Test the shared Rust library prototype.
+7. Deliver Android and the updated PWA with equal priority.
+8. Add notifications and background modes.
+9. Expand file, Git and terminal support.
+10. Repeat all load scenarios on the integrated system and fix regressions.

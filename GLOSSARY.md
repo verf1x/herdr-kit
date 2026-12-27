@@ -19,3 +19,5 @@ A person can follow the same work from a computer and a phone.
 **Access revocation** is the owner's decision to end a device's access to a computer. An offline phone learns about it on its next connection.
 
 **Feature parity** means a person can complete the same task in the PWA and on Android. The steps may differ. Record platform limits against the affected scenarios.
+
+**File transfer** moves a file between the phone and computer. A file that can be transferred may still exceed the selected agent's attachment limits.
