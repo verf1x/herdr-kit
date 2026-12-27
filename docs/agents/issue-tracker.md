@@ -1,22 +1,7 @@
 # Tasks
 
-<!-- tasks: common rules, change them in all projects together -->
-A task or an idea is an Issue of this repository. One label says where it stands:
+Track work in [verf1x/herdr-kit](https://github.com/verf1x/herdr-kit/issues). Use Russian. Check for an existing issue before creating one. Keep one issue per request unless the owner asks for subtasks.
 
-| Label | Meaning |
-| --- | --- |
-| `idea` | Written down. Not decided yet, or not thought through |
-| `todo` | Decided and described: an agent may take it |
-| `in-progress` | An agent is at work |
-| `waiting` | The owner is needed: to answer, to do something, to look at the result |
-| closed | The owner accepted it. Not needed any more: closed as "not planned" |
+Pass `-R verf1x/herdr-kit` to every GitHub issue and PR command. Use the fork as both the base and head repository. Check the target before publishing. The upstream repository is read-only.
 
-1. An open Issue has exactly one of these labels; a subtask may go without. Unclear whether it is decided → `idea`.
-2. Change the label to `in-progress` first, then start the work.
-3. `waiting` comes with a comment: what exactly the owner has to do, with the link.
-4. Close after the owner accepted, or at the point this project names below, with the result in a comment.
-5. One request is one Issue. Subtasks are made when the owner asks or the process of this project says so.
-6. Record what the owner asks to record. What you noticed on the way, name at the end of the answer.
-
-Other labels, like `bug`, say what kind of task it is and stay beside these.
-<!-- /tasks -->
+Use the [triage labels](triage-labels.md). Record the current state and next step in the issue when work pauses. Link the PR and describe what the owner needs to check. Close completed work after acceptance. For work declined by the owner, explain why and close as not planned.
