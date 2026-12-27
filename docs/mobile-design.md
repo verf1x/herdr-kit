@@ -62,6 +62,33 @@ Prototype one Rust library through JNI on Android and WebAssembly in the PWA. Ex
 
 Extend the table for each feature and test both clients. Allow exceptions only for platform limits. Keep the Herdr Kit style with bottom navigation, thread gestures, a project drawer and full-screen chat. Give files, changes and the terminal their own screens. Support tablets, landscape and light and dark themes synced with the computer.
 
+## Navigation and agent controls
+
+Show projects after the first pairing. On return, open the last active thread on this device. Provide four bottom tabs.
+
+| Tab | Contents |
+| --- | --- |
+| Threads | Open chats grouped by project with nested child threads |
+| Projects | Projects on all computers or one selected computer |
+| Activity | Running agents, outstanding questions and completed tasks |
+| Settings | Computers, connection, notifications and cache |
+
+Distinguish projects with the same name by computer in the combined feed. Show connectivity and running agent count per computer. Keep offline computers visible with cached data. Open files, diffs and terminals from a project or chat.
+
+- Show agent icon and status, title, last message, unread indicator and last activity time in each thread row. Support search and filters by agent, computer and state. Swipe to pin or close.
+- Create the first thread from the phone even when the computer has no open chats. Choose computer, project, working directory, agent, model, reasoning effort and permissions. Remember the last settings per project.
+- Show agent, model, status and context usage in the chat header. Stream replies. Support Markdown, tables, code blocks, copying messages and code, plans, progress, changed files and diffs. Collapse actions, tool calls, commands and results by default. Keep questions and approval requests visible.
+- Near the composer, provide model, effort and permission controls, files, photos, dictation and stop. While the agent works, send a clarification now or queue a message for later. Support child threads and context handoff to another agent.
+- Use Android system speech recognition and available browser capabilities. Insert the transcript into the composer for editing. The user sends it explicitly. Defer local Whisper transcription on the computer.
+
+## Working across screens
+
+Sync threads, messages, agent status, pins, read state, project names and model and agent settings. Theme sync is optional. Keep the selected thread, scroll position on each screen and drafts local to the device.
+
+Run the same scenario on both clients. Open different threads on the computer and phone. On the phone, type a draft, open several files, a diff and terminals, switch between recent threads and return. Verify that the draft and scroll position survive, the desktop stays on its original thread and read markers agree.
+
+Review an interactive prototype before implementation. Use two panes on tablets and show chat beside files on wide screens. Keep the Herdr palette and leave room for content. Support adjustable text size and density, system scaling, monospace code and terminals, smooth transitions and haptic feedback where available.
+
 ## Background work and notifications
 
 Android defaults to adaptive mode. Try to stay connected while agents work and save power afterwards. Power saving mode switches to notifications when the app leaves the foreground. Persistent mode uses an ongoing system notification and stays connected as long as the OS permits. Recover from lost connections in every mode.

@@ -23,3 +23,5 @@ A person can follow the same work from a computer and a phone.
 **File transfer** moves a file between the phone and computer. A file that can be transferred may still exceed the selected agent's attachment limits.
 
 **Remote terminal** is an interactive shell session on a paired computer. The session can continue while the phone is disconnected.
+
+**Activity** lists running agents, outstanding questions and completed tasks across the selected computers.
