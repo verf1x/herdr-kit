@@ -20,6 +20,7 @@ What the owner chose and why. A new decision goes at the end of its section with
 - **A tool of another program lives with that program** (25.12.2026). The Skills tab is for those who have the skill library, so its project ships, installs and removes it; the general build knows nothing about skills. The kit only gives a place in the panel, see [architecture](architecture.md#tabs-of-other-mods).
 - **Two equal mobile clients for Herdr Kit** (27.12.2026). The PWA and Android share [one protocol](adr/0001-mobile-clients.md) so users can resume work on either client. A Rust gateway and relay will remove the Node.js dependency. The [mobile plan](mobile-design.md) extends the VPS route with direct local access. Keep the protocol reusable by a future Herdr fork. Building that fork is outside this project.
 - **VPS only for now** (27.12.2026). Defer the direct route above to focus recovery on one route. The computer owns history and acknowledges submissions. Clients catch up on events and reconcile pending messages to avoid duplicate work. Protobuf adoption depends on measured gains and compatibility.
+- **Feature parity for the PWA and Android** (27.12.2026). Test both clients against the same scenarios to keep their features aligned. Use Kotlin and Compose for Android integration. Prototype a shared Rust library first. Allow optional FCM and Web Push notifications to reach background clients. Chat content stays on the VPS route. See the [client plan](mobile-design.md).
 
 ## Window
 

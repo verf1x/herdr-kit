@@ -46,3 +46,32 @@ Encrypt history and attachments. Use Android Keystore and available browser key 
 ## Diagnostics
 
 Both clients show computer, connection status, route, latency, protocol version, sync progress, last disconnect, transfer volumes and cache size. Support a server check, manual reconnect and export of a report excluding conversations, keys and tokens.
+
+## Clients and shared code
+
+Use Kotlin, Jetpack Compose, Room over SQLite, Coroutines, Flow, Android Keystore and system notifications on Android. Keep the PWA on the web. Each platform owns its UI, key storage, background work and notifications.
+
+Prototype one Rust library through JNI on Android and WebAssembly in the PWA. Exercise protocol handling, sync, outgoing queues and events with identical scenarios. Before adoption, compare WASM download size, cold startup on both clients and integration effort against separate implementations.
+
+| Scenario | Android | PWA | Shared check |
+| --- | --- | --- | --- |
+| Resume a thread | Room | IndexedDB | Restore the previous position and show missed events once |
+| Send offline | Local queue | Local queue | Cancelled messages stay unsent and accepted ones never start duplicate tasks |
+| Open a notification | FCM | Web Push where supported | Open the right thread on the right computer |
+| Manage cached data | App limit | Limit subject to browser quota | Eviction preserves pinned threads, drafts and pending messages |
+
+Extend the table for each feature and test both clients. Allow exceptions only for platform limits. Keep the Herdr Kit style with bottom navigation, thread gestures, a project drawer and full-screen chat. Give files, changes and the terminal their own screens. Support tablets, landscape and light and dark themes synced with the computer.
+
+## Background work and notifications
+
+Android defaults to adaptive mode. Try to stay connected while agents work and save power afterwards. Power saving mode switches to notifications when the app leaves the foreground. Persistent mode uses an ongoing system notification and stays connected as long as the OS permits. Recover from lost connections in every mode.
+
+- Let users disable external notifications. Send only a minimal event signal through Firebase Cloud Messaging (FCM) and Web Push. Retrieve conversation text through the VPS.
+- Enable completion, approval requests, agent questions and execution errors by default. Disable connection loss, low quota and per-message alerts by default. Provide separate switches and a mute option per thread.
+- Tapping opens the thread. Defer inline replies, task cancellation and approval actions from notifications.
+
+## Storage pressure and updates
+
+Evict old unpinned attachments first, then history from long-unopened threads, then old messages from the remaining threads. Automatic eviction always skips pinned threads, drafts and pending messages. If space is still short, warn the user and offer to raise the limit or free storage.
+
+Publish signed APKs through the fork's GitHub Releases. Offer stable and experimental channels, automatic update checks, release notes and server compatibility checks. Require system confirmation for installation. Installation works without Google Play.

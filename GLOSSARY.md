@@ -17,3 +17,5 @@ A person can follow the same work from a computer and a phone.
 **Thread snapshot** is the state of a conversation at a point in time. A client with a snapshot only needs events after that point.
 
 **Access revocation** is the owner's decision to end a device's access to a computer. An offline phone learns about it on its next connection.
+
+**Feature parity** means a person can complete the same task in the PWA and on Android. The steps may differ. Record platform limits against the affected scenarios.
