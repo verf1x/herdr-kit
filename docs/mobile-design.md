@@ -8,7 +8,7 @@ Agreed on 27 December 2026 for Herdr Kit. These are targets for the [two clients
 
 - Give the PWA and Android equal priority. Both should support projects, threads, child agents, Claude Code, Codex, ACP, models, permissions, usage and multiple computers.
 - Extend both to files, code, Git diffs, review comments, terminals, attachments, images and voice input. Plan the rollout in stages.
-- Keep QR pairing, end-to-end encryption and the owner's VPS. Add a direct route on a trusted local network. Preserve device approval on both routes.
+- Use only the owner's VPS for now. Keep QR pairing, device approval and end-to-end encryption. Defer direct LAN and VPN routes.
 - Keep an active connection where the platform allows. Support power saving and notifications about finished tasks and requests for approval.
 - Cache history, projects, drafts and last known agent states locally. Restore the thread and scroll position before fetching missed changes. Distinguish stale information from live updates.
 - Queue messages sent offline. If the computer accepted a message and the acknowledgement was lost, recovery must never start the same task twice.
@@ -27,3 +27,22 @@ Measure both clients separately under documented network and device conditions. 
 | Display an outgoing message locally | ≤ 50 ms |
 | Added server processing time for a small message | ≤ 10 ms |
 | Scroll a conversation | 60–120 frames/s |
+
+## Connection and sync
+
+The computer holds the full history and agent state. The VPS keeps routes and transient connection state and stores no chat history. The existing persistent SSH tunnel from the computer to the VPS is the baseline.
+
+- The client records the last applied event number. If it has 1520 and the computer has 1600, send events 1521–1600. For a gap in the journal, send a snapshot followed by later events.
+- Keep one submission ID across attempts. The computer recognizes repeat deliveries even after a restart. Distinguish queued, sending, accepted by the computer, running, failed and unknown outcomes. Reconcile a lost acknowledgement before retrying. Block another execution while the outcome remains unknown.
+- While the computer is off, allow reading saved chats and downloaded files, editing drafts, queuing messages and cancelling unsent messages. Sync automatically on reconnect. Defer Wake-on-LAN.
+- Evaluate versioned Protobuf with shared Rust, Kotlin and TypeScript schemas, binary attachments and selective compression of large payloads before encryption subject to security review. Adopt only after measuring a speedup on matched workloads, verifying both clients retain functionality and testing compatibility with the previous protocol during rollout.
+
+## Data on the phone
+
+Use SQLite on Android and IndexedDB in the PWA. Cache project and thread lists, the last 500 messages of recently opened threads and complete pinned threads. Download attachments on demand. Start with a configurable 1 GB limit subject to available storage. Evict old data automatically.
+
+Encrypt history and attachments. Use Android Keystore and available browser key protection. Offer optional biometric or PIN locking and an option to disable history storage. On sign-out or receipt of a revocation, clear the affected computer's local data. Remote deletion cannot take effect while offline.
+
+## Diagnostics
+
+Both clients show computer, connection status, route, latency, protocol version, sync progress, last disconnect, transfer volumes and cache size. Support a server check, manual reconnect and export of a report excluding conversations, keys and tokens.

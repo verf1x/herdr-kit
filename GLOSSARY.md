@@ -13,3 +13,7 @@ A person can follow the same work from a computer and a phone.
 **Pending message** is a message the user chose to send but whose acceptance by the computer is still unconfirmed. A draft stays under the user's control until they choose to send it.
 
 **Resuming a thread** means returning to the same conversation and catching up on missed events while the agent continues its work.
+
+**Thread snapshot** is the state of a conversation at a point in time. A client with a snapshot only needs events after that point.
+
+**Access revocation** is the owner's decision to end a device's access to a computer. An offline phone learns about it on its next connection.
