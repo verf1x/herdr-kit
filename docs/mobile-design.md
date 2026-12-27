@@ -7,7 +7,7 @@ Agreed on 27 December 2026 for Herdr Kit. These are targets for the [two clients
 ## Scope
 
 - Give the PWA and Android equal priority. Both should support projects, threads, child agents, Claude Code, Codex, ACP, models, permissions, usage and multiple computers.
-- Extend both to files, code, Git diffs, review comments, terminals, attachments, images and voice input. Plan the rollout in stages.
+- Extend both to files, code, a Git diff viewer, terminals, attachments, images and voice input. Plan the rollout in stages.
 - Use only the owner's VPS for now. Keep QR pairing, device approval and end-to-end encryption. Defer direct LAN and VPN routes.
 - Keep an active connection where the platform allows. Support power saving and notifications about finished tasks and requests for approval.
 - Cache history, projects, drafts and last known agent states locally. Restore the thread and scroll position before fetching missed changes. Distinguish stale information from live updates.
@@ -41,7 +41,7 @@ The computer holds the full history and agent state. The VPS keeps routes and tr
 
 Use SQLite on Android and IndexedDB in the PWA. Cache project and thread lists, the last 500 messages of recently opened threads and complete pinned threads. Download attachments on demand. Start with a configurable 1 GB limit subject to available storage. Evict old data automatically.
 
-Encrypt history and attachments. Use Android Keystore and available browser key protection. Offer optional biometric or PIN locking and an option to disable history storage. On sign-out or receipt of a revocation, clear the affected computer's local data. Remote deletion cannot take effect while offline.
+Encrypt history and attachments. Use Android Keystore and available browser key protection. Allow users to disable history storage. On sign-out or receipt of a revocation, clear the affected computer's local data. Remote deletion cannot take effect while offline.
 
 ## Diagnostics
 
@@ -116,5 +116,30 @@ Check performance and compatibility at every stage and retain a working version.
 6. Test the shared Rust library prototype.
 7. Deliver Android and the updated PWA with equal priority.
 8. Add notifications and background modes.
-9. Expand file, Git and terminal support.
+9. Add the file manager, Git diff viewer and remote terminals.
 10. Repeat all load scenarios on the integrated system and fix regressions.
+
+## Phone access
+
+The owner scans a QR code and approves the pairing on the computer. Every paired device gets the same access to all projects on that computer, including new ones. Preserve device keys, encryption and revocation. Defer permission profiles, project filters, an additional app lock and per-action reauthentication.
+
+On the computer, show device name, platform, client version, pairing time, connection state, latency and last activity. Allow pairing, disconnecting one device, revoking its access or disconnecting all devices. Disconnecting preserves pairing. Revocation requires pairing again to reconnect. Exclude remote activity logs and computer administration controls.
+
+## Terminals, files and Git
+
+- Offer interactive shells installed on the connected computer. Support multiple sessions, keep processes alive across disconnects and restore terminal contents. Resize on rotation. Support external keyboards and an on-screen row with Ctrl, Alt, Tab, Esc and arrows.
+- Show a directory tree. Support creating, renaming, moving, deleting, uploading and downloading files and searching by name or content. Include syntax highlighting and line numbers. Warn before overwriting a file changed on the computer. Preview images, video, Markdown and PDF. Let users attach files as agent context.
+- Limit the mobile Git UI to viewing diffs. Exclude comments and repository operations from that view. The shell runs with the computer user's permissions. Git commands and operations outside the project remain available where the OS allows them.
+
+## Installing the VPS relay
+
+Provide a single install script that configures nginx, TLS and systemd and tests reachability. Offer Docker Compose as an alternative. Administer herdr-relay on the VPS separately from the mobile UI.
+
+| Command | Purpose |
+| --- | --- |
+| `herdr-relay setup` | Initial setup |
+| `herdr-relay status` | Service status |
+| `herdr-relay update` | Upgrade |
+| `herdr-relay logs` | Service logs |
+| `herdr-relay doctor` | Configuration and connectivity checks |
+| `herdr-relay rollback` | Restore a compatible version |

@@ -22,6 +22,7 @@ What the owner chose and why. A new decision goes at the end of its section with
 - **VPS only for now** (27.12.2026). Defer the direct route above to focus recovery on one route. The computer owns history and acknowledges submissions. Clients catch up on events and reconcile pending messages to avoid duplicate work. Protobuf adoption depends on measured gains and compatibility.
 - **Feature parity for the PWA and Android** (27.12.2026). Test both clients against the same scenarios to keep their features aligned. Use Kotlin and Compose for Android integration. Prototype a shared Rust library first. Allow optional FCM and Web Push notifications to reach background clients. Chat content stays on the VPS route. See the [client plan](mobile-design.md).
 - **Migrate the mobile server to Rust in stages** (27.12.2026). To keep a working version and measure each change, benchmark and optimize the current client first. Then integrate the gateway into the engine and migrate the relay separately. The [migration plan](mobile-design.md) preserves running agents and checks compatibility at every stage.
+- **Access from personal devices** (28.12.2026). To avoid configuring permissions for each phone, allow all projects on the computer after QR pairing and desktop approval. The [mobile plan](mobile-design.md) keeps full remote terminals and limits the Git UI to viewing diffs. Defer the earlier PIN and biometric lock proposal. Remote activity logs and OS management are out of scope.
 
 ## Window
 
