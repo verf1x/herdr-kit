@@ -9,6 +9,7 @@
   <button id="back" hidden data-icon="back"></button>
   <span id="brand" data-icon="logo"></span>
   <div><strong id="title">Herdr Kit</strong><small id="status"></small></div>
+  <button id="photos" hidden data-icon="photos"></button>
   <button id="create" hidden data-icon="new"></button>
   <button id="settings" data-icon="settings"></button>
 </header>
@@ -43,4 +44,30 @@
 <dialog><div class="heading"><h2></h2><button id="close" data-icon="close"></button></div><div id="themes"></div><button id="logout" hidden></button></dialog>
 <dialog id="sheet"><div class="heading"><h2></h2><button data-icon="close"></button></div><div id="choices"></div></dialog>
 <dialog id="verify" aria-labelledby="compare"><h2 id="compare"></h2><output></output><p></p><button></button></dialog>
+<dialog id="scanner" aria-labelledby="scan-title">
+  <h2 id="scan-title"></h2>
+  <video muted playsinline></video>
+  <p role="status"></p>
+  <button type="button"></button>
+</dialog>
+<dialog id="gallery" aria-labelledby="gallery-title">
+  <div class="heading"><h2 id="gallery-title"></h2><button data-icon="close"></button></div>
+  <div class="grid"></div>
+</dialog>
+<dialog id="photo" aria-labelledby="photo-title">
+  <div class="heading">
+    <button data-icon="close" autofocus></button>
+    <div><strong id="photo-title"></strong><small id="position" aria-live="polite"></small></div>
+    <button data-icon="copy" hidden></button>
+    <a download data-icon="download" hidden></a>
+    <button data-icon="share" hidden></button>
+  </div>
+  <div class="stage"></div>
+  <output hidden></output>
+  <div class="bar">
+    <button data-icon="back"></button>
+    <div><button data-icon="minus"></button><button id="fit"></button><button data-icon="plus"></button></div>
+    <button data-icon="next"></button>
+  </div>
+</dialog>
 </body></html>

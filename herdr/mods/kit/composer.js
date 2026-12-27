@@ -8,6 +8,8 @@ import { Hints } from "./hints.js";
 import { T } from "./lang.js";
 import { base } from "./model.js";
 import { pasted } from "./talk.js";
+import { menuFor } from "./file-tools.js";
+import * as store from "./store.js";
 import { icon, picture } from "./ui.js";
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
@@ -18,11 +20,12 @@ export function bindKeys(cx) {
   const list = ["up", "down", "enter", "tab", "escape"].map(k => ({ keystroke: k, action: `kit_list_${k}`, context: "KitList > Input" }));
   cx.bind_keys([...list, ...["KitWrite", "KitRecall"].map(c => ({ keystroke: "escape", action: "kit_escape", context: `${c} > Input` })), ...["up", "down"].map(k => ({ keystroke: k, action: `kit_recall_${k}`, context: "KitRecall > Input" })),
     { keystroke: bindings.local.copy, action: "kit_copy_selection", context: "KitMessage > TextView" },
+    { keystroke: bindings.local.prompts, action: "kit_prompts", context: "KitChat" },
     { keystroke: bindings.local.find, action: "kit_find", context: "KitChat" }, { keystroke: "escape", action: "kit_find_close", context: "KitFind > Input" }, { keystroke: "enter", action: "kit_find_next", context: "KitFind > Input" }, { keystroke: "shift-enter", action: "kit_find_back", context: "KitFind > Input" }]);
 }
 
-/** An attached file or picture. `drop`: takes it off, for one not sent yet. */
-export function chip(t, id, f, { engine, open, drop } = {}) {
+/** An attached file or picture. `drop`: takes it off, for one not sent yet; `menu`: of a right click. */
+export function chip(t, id, f, { engine, open, drop, menu } = {}) {
   const x = drop && h_flex().id(`${id}-x`).size(16).items_center().justify_center().rounded(8).cursor_pointer().bg(t.popover).border_1().border_color(t.border).text_color(t.muted).hover(s => s.text_color(t.foreground))
     .tooltip(T("Remove")).accessibility_label(T("Remove")).on_click((_e, cx) => { cx.stop_propagation(); drop(cx); cx.notify(); }).child(icon("x", 10));
   const el = f.image
@@ -30,7 +33,7 @@ export function chip(t, id, f, { engine, open, drop } = {}) {
       .children(x ? [x.absolute().top(-5).right(-5)] : [])
     : h_flex().id(id).flex_none().h(28).pl(9).pr(x ? 6 : 10).gap(7).max_w(240).items_center().rounded(8).border_1().border_color(t.border).bg(t.hover).text_size(12.5)
       .child(icon(f.glyph ?? "file-text", 13).text_color(t.muted)).child(div().min_w(0).truncate().child(f.name)).children(x ? [x] : []);
-  return el.tooltip(f.path ?? f.name).when(Boolean(open), el => el.cursor_pointer().on_click((_e, cx) => open(cx)));
+  return el.tooltip(f.path ?? f.name).when(Boolean(open), el => el.cursor_pointer().on_click((_e, cx) => open(cx))).when(Boolean(menu), el => el.on_mouse_up("right", menu));
 }
 
 export class Composer {
@@ -94,7 +97,7 @@ export class Composer {
     let field = this.hints.keys(div().id("kit-write").w_full().min_w(0), !this.ta.value() || this.recalled != null ? "KitRecall" : "KitWrite").child(Textarea.new(this.ta).w_full().px(15).pt(13).pb(5).text_size(14).line_height("21px").text_color(t.foreground));
     field = act(field, "kit_escape", cx => this.host.escape(cx));
     field = act(field, "kit_recall_up", () => this.recall(1)); field = act(field, "kit_recall_down", () => this.recall(-1));
-    const all = [...chips, ...this.files.map((f, i) => chip(t, `kit-file-${i}`, f, { engine: this.host.engine, drop: () => { this.files.splice(i, 1); this.host.changed(); } })).map((x, i) => motion.enter(`chip-${this.files[i].path}`, x, { place: x => x.flex_none() }))];
+    const all = [...chips, ...this.files.map((f, i) => chip(t, `kit-file-${i}`, f, { engine: this.host.engine, open: () => store.openFile(null, f.path), menu: menuFor(f), drop: () => { this.files.splice(i, 1); this.host.changed(); } })).map((x, i) => motion.enter(`chip-${this.files[i].path}`, x, { place: x => x.flex_none() }))];
     const card = v_flex().id("kit-card").w_full().rounded(16).border_1().border_color(focused ? t.input : t.border).bg(t.raised).shadow_sm()
       .on_click(() => this.focus())
       .children(note ? [motion.enter("note", note, { rise: 0 })] : [])

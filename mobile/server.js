@@ -9,11 +9,16 @@ import { WebSocket, WebSocketServer } from "ws";
 import { followDesktop } from "./desktop.js";
 
 const assets = new Map();
-for (const name of ["index.html","app.js","pair.js","secure.js","steps.js","markdown.js","limits.js","style.css","sw.js","app.webmanifest","192.png","512.png","access.js","choice.js","model.js","lang.js","ru.js","locale.js"]) {
+for (const name of ["index.html","app.js","gallery.js","zoom.js","scanner.js","pair.js","secure.js","steps.js","markdown.js","limits.js","style.css","sw.js","app.webmanifest","192.png","512.png","access.js","choice.js","model.js","lang.js","ru.js","locale.js"]) {
   const dir = ["access.js","choice.js","model.js","lang.js","ru.js","locale.js"].includes(name) ? "../herdr/mods/kit/" : "./";
   assets.set("/" + name, readFileSync(new URL(dir + name, import.meta.url)));
 }
 assets.set("/markdown-it.js", readFileSync(new URL("./dist/markdown-it.min.js", import.meta.resolve("markdown-it"))));
+const qr = import.meta.resolve("jsqr");
+assets.set("/jsqr.js", Buffer.concat([
+  Buffer.from("/*! jsQR\n"),readFileSync(new URL("../LICENSE",qr)),Buffer.from("\n*/\n"),
+  readFileSync(new URL(qr))
+]));
 const types = {html:"text/html",js:"text/javascript",css:"text/css",webmanifest:"application/manifest+json",png:"image/png"};
 
 function bridge(phone, key, address, follow) {
@@ -51,7 +56,7 @@ export function createSite(origin,accept) {
       "Cache-Control":"no-cache",
       "X-Content-Type-Options":"nosniff",
       "Referrer-Policy":"no-referrer",
-      "Content-Security-Policy":"default-src 'self'; connect-src 'self' "+origin.replace(/^http/,"ws")+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+      "Content-Security-Policy":"default-src 'self'; img-src 'self' blob:; connect-src 'self' "+origin.replace(/^http/,"ws")+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     }).end(assets.get(path));
   });
   const ws = new WebSocketServer({noServer:true,maxPayload:8*1024*1024});

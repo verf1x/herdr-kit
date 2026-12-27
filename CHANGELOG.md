@@ -6,6 +6,53 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-27
+
+### Added
+
+- **Message rail** on the right. Hover to preview prompts and replies, scroll through them and click to jump. Search your messages with ⌘⇧H or Ctrl+Shift+H.
+- **Continue from a message** via right-click or the rail. Handoff also lets you choose a model. The new session gets a short brief and a link to a snapshot of the conversation.
+
+## [0.19.1] - 2026-12-27
+
+### Added
+
+- **File actions** in chat, Files and Changes. Open in a chosen app or browser, show the original in its folder, copy a file, an image, a path or text, and save a copy to Downloads or a folder of your choice. Existing files are kept.
+- **Pictures and PDF pages** support zoom, panning and copying. Browse chat pictures with the arrow keys. Right-click a video to copy or save a frame with `ffmpeg`.
+
+### Fixed
+
+- Local HTML keeps input and scroll position across source view, panel resizes and visits to other files. Reload when you choose. Links inside the page have their own menus and keep queries and anchors. Hidden pages pause their players and timers.
+- Large or minified source files open without syntax highlighting to avoid blocking the window.
+
+## [0.18.0] - 2026-12-27
+
+### Added
+
+- **Mobile image viewer.** Double-tap or pinch to zoom, drag to pan and tap the percentage to fit. Copy the picture or share the original where the browser supports it. Update the [service on your VPS](docs/mobile.md).
+
+## [0.17.0] - 2026-12-27
+
+### Added
+
+- **Images on your phone**. Preview pictures in chat or tap the gallery button at the top of a thread to swipe through them and save originals. Update Kit on your computer and the [service on your VPS](docs/mobile.md).
+
+## [0.16.0] - 2026-12-27
+
+### Added
+
+- **Open an HTML file in your browser** with a right click: on a link or a file in the chat, in Files and in Changes. The same menu copies the path and shows the file in its folder. On a link to a site it opens the site or copies the address.
+
+### Fixed
+
+- A right click on a link opened the file on the right along with the menu. Now only the menu opens.
+
+## [0.15.0] - 2026-12-27
+
+### Added
+
+- **Scan QR code** on the sign-in page and in **Feed → Pair computer**. Open the camera in the browser or the home screen app. Update the [nginx settings](docs/mobile.md#troubleshooting-and-updates) on your VPS.
+
 ## [0.14.0] - 2026-12-26
 
 ### Added
@@ -189,7 +236,13 @@ The first release. Tested with Herdr 0.1.21 on macOS (Apple Silicon) and Linux.
 
 The texts of the window are in Russian.
 
-[Unreleased]: https://github.com/KirillSachkov/herdr-kit/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/KirillSachkov/herdr-kit/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/KirillSachkov/herdr-kit/compare/v0.19.1...v0.20.0
+[0.19.1]: https://github.com/KirillSachkov/herdr-kit/compare/v0.18.0...v0.19.1
+[0.18.0]: https://github.com/KirillSachkov/herdr-kit/compare/v0.17.0...v0.18.0
+[0.17.0]: https://github.com/KirillSachkov/herdr-kit/compare/v0.16.0...v0.17.0
+[0.16.0]: https://github.com/KirillSachkov/herdr-kit/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/KirillSachkov/herdr-kit/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/KirillSachkov/herdr-kit/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/KirillSachkov/herdr-kit/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/KirillSachkov/herdr-kit/compare/v0.12.1...v0.13.0
