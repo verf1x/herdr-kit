@@ -10,6 +10,7 @@ mod tests;
 struct Bridge {
     chats: HashMap<String, Value>,
     catalog: Value,
+    projects: Vec<Value>,
     ready: bool,
 }
 
@@ -27,6 +28,12 @@ fn pick(v: &Value, fields: &[&str]) -> Value {
         }
     }
     result
+}
+fn allowed_mode(entry: &Value, mode: &str) -> bool {
+    entry["modes"].as_array().map_or_else(
+        || ["ask", "edits", "plan", "full"].contains(&mode),
+        |m| m.iter().any(|e| e["id"] == mode),
+    )
 }
 fn public_models(catalog: &Value) -> Value {
     let mut result = json!({});
@@ -78,6 +85,16 @@ impl Bridge {
         }
     }
     fn update(&mut self, m: &mut Value) {
+        if m["id"] == "projects" || m["ev"] == "projects" {
+            self.projects = rows(&m["data"]["added"])
+                .iter()
+                .filter(|v| v.is_string())
+                .cloned()
+                .collect();
+            m["ev"] = "mobile.projects".into();
+            m["data"] = Value::Array(self.projects.clone());
+            return;
+        }
         if m["id"] == "models" || m["ev"] == "catalog" {
             self.catalog = m["data"].take();
             m["ev"] = "mobile.models".into();
@@ -112,13 +129,51 @@ impl Bridge {
     fn probe(&self, v: &Value) -> Option<Value> {
         (self.ready && v["op"] == "ping").then(|| json!([{"id":v["id"],"ok":true,"part":true}]))
     }
+    fn agent_options(&self, input: &Value, call: &mut Value) -> Option<()> {
+        let agent = input["agent"].as_str()?;
+        let entry = self.catalog.get(agent)?;
+        call["agent"] = agent.into();
+        if let Some(model) = input.get("model") {
+            if model.as_str()? == "default" {
+                return None;
+            }
+            let known = rows(&entry["models"]).iter().find(|m| m["id"] == *model)?;
+            call["model"] = model.clone();
+            if let Some(effort) = input.get("effort") {
+                if !effort.is_string() || !rows(&known["efforts"]).contains(effort) {
+                    return None;
+                }
+                call["effort"] = effort.clone();
+            }
+        } else if input.get("effort").is_some() {
+            return None;
+        }
+        if let Some(mode) = input.get("mode") {
+            if call["op"] != "chat.new" || !allowed_mode(entry, mode.as_str()?) {
+                return None;
+            }
+            call["mode"] = mode.clone();
+        }
+        Some(())
+    }
     fn request(&self, input: &Value) -> Option<Value> {
         let id = input["id"]
             .as_u64()
             .filter(|i| (1..=9007199254740991).contains(i))?;
+        let op = input["op"].as_str()?;
+        if op == "chat.new" && input.get("project").is_some() {
+            let project = input["project"].as_str()?;
+            if !self.projects.contains(&input["project"])
+                && !self.chats.values().any(|c| c["cwd"] == project)
+            {
+                return None;
+            }
+            let mut call = json!({"op":op,"id":id,"cwd":project});
+            self.agent_options(input, &mut call)?;
+            return Some(call);
+        }
         let chat = input["chat"].as_str()?;
         let source = self.chats.get(chat)?;
-        let op = input["op"].as_str()?;
         let mut call = json!({"id":id,"op":op,"chat":chat});
         match op {
             "chat.send" | "upload.send" => {
@@ -131,6 +186,21 @@ impl Bridge {
                 call["later"] = true.into();
             }
             "chat.stop" => {}
+            "chat.transfer" => {
+                let kind = input["kind"].as_str()?;
+                if !matches!(kind, "report" | "handoff") {
+                    return None;
+                }
+                let text = input["text"].as_str()?;
+                if text.encode_utf16().count() > 120000
+                    || (kind == "report" && text.trim().is_empty())
+                {
+                    return None;
+                }
+                self.agent_options(input, &mut call)?;
+                call["kind"] = kind.into();
+                call["text"] = text.into();
+            }
             "chat.new" => {
                 return Some(
                     json!({"id":id,"op":op,"agent":source["agent"],"cwd":source["cwd"],"model":source["model"]}),
@@ -157,7 +227,7 @@ impl Bridge {
                 call["limit"] = input["limit"]
                     .as_i64()
                     .unwrap_or(120)
-                    .clamp(120, 2000)
+                    .clamp(50, 2000)
                     .into()
             }
             "chat.answer" => {
@@ -183,10 +253,7 @@ impl Bridge {
                 call["op"] = "chat.set".into();
                 if op == "chat.access" {
                     let mode = input["value"].as_str()?;
-                    if entry["modes"].as_array().map_or_else(
-                        || ["ask", "edits", "plan", "full"].contains(&mode),
-                        |m| m.iter().any(|e| e["id"] == mode),
-                    ) {
+                    if allowed_mode(entry, mode) {
                         call["mode"] = mode.into();
                         return Some(call);
                     }
@@ -396,6 +463,17 @@ pub(super) async fn conversation(
                         outgoing.send(json!([{"id":id,"ok":true,"part":true,"data":data}]).to_string()).await?;
                         continue
                     }
+                    if matches!(op,"mobile.projects"|"chat.open") && !subscribed{
+                        subscribed=true;
+                        for (id,topic) in [("models","catalog"),("usage","usage")]{
+                            socket.send(Message::text(json!({"id":id,"op":"sub","topic":topic}).to_string())).await?;
+                        }
+                    }
+                    if op=="mobile.projects" {
+                        socket.send(Message::text(json!({"id":"projects","op":"sub","topic":"projects"}).to_string())).await?;
+                        outgoing.send(json!([{"id":id,"ok":true,"part":true}]).to_string()).await?;
+                        continue
+                    }
                     let marked=matches!(op,"chat.send"|"upload.send"|"chat.answer") && input.get("command").is_some();
                     let command=input["command"].as_str().unwrap_or_default();
                     if op=="command.status" || marked {
@@ -441,12 +519,6 @@ pub(super) async fn conversation(
                     };
                     if marked {journal.tag(&input,&mut call,false)}
                     if op=="unsub"{files.drop_chat(chat)}
-                    if op=="chat.open" && !subscribed{
-                        subscribed=true;
-                        for (id,topic) in [("models","catalog"),("usage","usage")]{
-                            socket.send(Message::text(json!({"id":id,"op":"sub","topic":topic}).to_string())).await?;
-                        }
-                    }
                     socket.send(Message::text(call.to_string())).await?;
                 }
             }

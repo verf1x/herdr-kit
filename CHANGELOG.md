@@ -8,6 +8,7 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ### Changed
 
+- The mobile gateway supports first threads in added projects, child tasks, handoffs and pages of 50 messages.
 - Desktop mobile access now requires only OpenSSH alongside Kit. Existing phone pairings and v2 relays keep working.
 
 ### Fixed
