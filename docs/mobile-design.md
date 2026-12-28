@@ -175,13 +175,13 @@ Provide a single install script that configures nginx, TLS and systemd and tests
 
 Changes stay in the owner's projects. The owner manually brings selected updates from [upstream Kit](https://github.com/KirillSachkov/herdr-kit) into the fork. Exclude upstream PRs and automatic synchronization.
 
-Proposed split with working names for the two new repositories.
+Component ownership by repository.
 
 | Repository | Responsibility | Releases |
 | --- | --- | --- |
 | verf1x/herdr-kit | Engine, embedded gateway, agents, device access, event journal and desktop integration | Desktop Kit and a versioned protocol definition with test fixtures |
-| verf1x/herdr-relay | VPS session routing, setup, diagnostics, Docker Compose and serving a built PWA | Linux server and installation tools |
-| verf1x/herdr-mobile | Android and PWA, shared client core prototype and parity tests | Signed APK and standalone PWA archive |
+| verf1x/herdr-kit-relay | VPS session routing, setup, diagnostics, Docker Compose and serving a built PWA | Linux server and installation tools |
+| verf1x/herdr-kit-mobile | Android and PWA, shared client core prototype and parity tests | Signed APK and standalone PWA archive |
 
 Clients and relay pin the protocol definition. Check the current and previous versions. Defer a separate protocol repository.
 
