@@ -38,7 +38,7 @@ fn only_advertised_options_and_server_owned_directories() {
 }
 #[test]
 fn history_is_bounded_and_scoped() {
-    let mut b = paired();
+    let b = paired();
     let mut call =
         json!({"id":3,"op":"chat.history","chat":"shop","before":"cursor","limit":999999});
     assert_eq!(b.request(&call).unwrap()["limit"], 120);
@@ -87,4 +87,176 @@ fn image_links_support_spaces_but_never_leave_the_project() {
     files.collect("shop", dir.path(), &mut data);
     assert_eq!(rows(&data["item"]["mobilePictures"]).len(), 1);
     assert_eq!(data["item"]["mobilePictures"][0]["link"], "two%20words.png");
+}
+
+#[test]
+fn command_claim_survives_lost_reply_and_gateway_restart() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("journal");
+    let command = format!("{}-send", crate::mobile::now());
+    let db = Journal::open(&path, "phone")?;
+    assert!(db.claim("shop", &command)?);
+    drop(db);
+    let db = Journal::open(&path, "phone")?;
+    assert!(!db.claim("shop", &command)?);
+    assert_eq!(db.status("shop", &command)?, "unknown");
+    assert!(Journal::open(&path, "tablet")?.claim("shop", &command)?);
+    Ok(())
+}
+
+#[test]
+fn racing_sends_dispatch_once_and_only_positive_engine_evidence_resolves_unknown() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("journal");
+    let command = format!("{}-send", crate::mobile::now());
+    let db = Journal::open(&path, "phone")?;
+    let second = Journal::open(&path, "phone")?;
+    let (a, b) = std::thread::scope(|s| {
+        let key = &command;
+        let other = s.spawn(move || second.claim("shop", key));
+        (db.claim("shop", key), other.join().unwrap())
+    });
+    assert_ne!(a?, b?);
+    assert!(!db.claim("shop", "1-expired")?);
+    assert_eq!(db.status("shop", "1-expired")?, "unknown");
+    let request = json!({"id":8,"op":"command.status","command":command,"chat":"shop"});
+    let mut check = db.probe(&request);
+    assert_eq!(check["op"], "chat.sent");
+    let mut reply = json!({"id":check["id"],"ok":true,"data":false});
+    db.complete(&mut reply)?;
+    assert_eq!(reply["data"], "unknown");
+    check = db.probe(&request);
+    let mut reply = json!({"id":check["id"],"ok":true,"data":true});
+    db.complete(&mut reply)?;
+    assert_eq!(reply["data"], "accepted");
+    assert_eq!(
+        Journal::open(&path, "phone")?.status("shop", &command)?,
+        "accepted"
+    );
+    Ok(())
+}
+
+#[test]
+fn reconnect_replays_only_unapplied_events_and_recovers_from_a_gap() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("journal");
+    let snapshot = json!([{"id":"shop","open":true}]);
+    let mut db = Journal::open(&path, "phone")?;
+    db.sync("tab", 0, &snapshot)?;
+    let mut events: Vec<_> = (1..=1600)
+        .map(|i| json!({"ev":"chat:shop","data":{"n":i}}))
+        .collect();
+    db.record(&mut events)?;
+    db.ack(1520)?;
+    drop(db);
+    let mut db = Journal::open(&path, "phone")?;
+    let reply = db.sync("tab", 1520, &snapshot)?;
+    assert_eq!(reply["position"], 1600);
+    assert_eq!(rows(&reply["events"]), &events[1520..]);
+    assert_eq!(db.sync("other", 0, &snapshot)?["position"], 0);
+    let gap = db.sync("tab", 1601, &snapshot)?;
+    assert_eq!(gap["snapshot"], snapshot);
+    assert_eq!(gap["events"], json!([]));
+    let mut next = json!({"ev":"chats","data":{"one":{"id":"shop","open":false}}});
+    db.record(std::slice::from_mut(&mut next))?;
+    assert_eq!(db.sync("tab", 1600, &snapshot)?["events"], json!([next]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn stop_overtakes_background_work_without_reordering_writes() -> Result<()> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(5);
+    for op in [
+        "upload.part",
+        "chat.history",
+        "chat.stop",
+        "chat.send",
+        "chat.stop",
+    ] {
+        tx.send(json!({"op":op}).to_string()).await?;
+    }
+    let mut queue = vec![];
+    for expected in [
+        "chat.stop",
+        "upload.part",
+        "chat.history",
+        "chat.send",
+        "chat.stop",
+    ] {
+        assert_eq!(
+            next_request(&mut rx, &mut queue).await?.unwrap()["op"],
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn text_batches_close_before_completion() {
+    let mut group = Batch::default();
+    let item = json!({"ev":"chat:shop","data":{"item":{"kind":"text"}}});
+    let done = json!({"ev":"chat:shop","data":{"state":{"status":"idle"}}});
+    let start = tokio::time::Instant::now();
+    assert!(!group.add(vec![item.clone()], start));
+    assert!(!group.add(vec![item.clone()], start + Duration::from_millis(12)));
+    assert_eq!(group.until.unwrap() - start, Duration::from_millis(24));
+    assert!(group.add(vec![done.clone()], start + Duration::from_millis(16)));
+    assert_eq!(group.messages, vec![item.clone(), item, done]);
+}
+
+#[test]
+fn old_streams_fall_back_to_snapshot_without_reopening_commands() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("journal");
+    let snapshot = json!([{"id":"shop"}]);
+    let mut db = Journal::open(&path, "phone")?;
+    let command = format!("{}-send", crate::mobile::now());
+    assert!(db.claim("shop", &command)?);
+    db.sync("tab", 0, &snapshot)?;
+    db.record(&mut [json!({"ev":"mobile.models","id":"models","data":{"shop":{}}})])?;
+    let replay = db.sync("tab", 0, &snapshot)?;
+    assert_eq!(
+        replay["events"],
+        json!([{"ev":"mobile.models","seq":1,"data":{"shop":{}}}])
+    );
+    drop(db);
+    let mut db = Journal::with_clock(&path, "phone", || crate::mobile::now() + 8 * 86400000)?;
+    let gap = db.sync("tab", 0, &snapshot)?;
+    assert_eq!(gap["snapshot"], snapshot);
+    assert_eq!(gap["position"], 1);
+    assert!(!db.claim("shop", &command)?);
+    drop(db);
+    let db = Journal::with_clock(&path, "phone", || crate::mobile::now() + 31 * 86400000)?;
+    assert!(!db.claim("shop", &command)?);
+    assert_eq!(db.status("shop", &command)?, "unknown");
+    Ok(())
+}
+
+#[test]
+fn command_age_never_rewinds_after_clock_correction() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("journal");
+    let command = format!("{}-send", crate::mobile::now());
+    assert!(Journal::open(&path, "phone")?.claim("shop", &command)?);
+    drop(Journal::with_clock(&path, "phone", || {
+        crate::mobile::now() + 31 * 86400000
+    })?);
+    let db = Journal::open(&path, "phone")?;
+    assert_eq!(db.status("shop", &command)?, "unknown");
+    assert!(!db.claim("shop", &command)?);
+    Ok(())
+}
+
+#[test]
+fn picture_handles_do_not_survive_the_session() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut db = Journal::open(&root.path().join("journal"), "phone")?;
+    db.sync("tab", 0, &json!([]))?;
+    let mut event =
+        json!({"ev":"chat:shop","data":{"item":{"text":"shop","mobilePictures":[{"key":"old"}]}}});
+    db.record(std::slice::from_mut(&mut event))?;
+    assert_eq!(event["data"]["item"]["mobilePictures"][0]["key"], "old");
+    let replay = db.sync("tab", 0, &json!([]))?;
+    assert_eq!(replay["events"][0]["data"]["item"], json!({"text":"shop"}));
+    Ok(())
 }

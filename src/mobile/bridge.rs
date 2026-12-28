@@ -103,6 +103,7 @@ impl Bridge {
             }
         } else if let Some(id) = data["chat"].as_str().filter(|_| data["agent"].is_string()) {
             let mut c = data.clone();
+            c["id"] = id.into();
             c["open"] = true.into();
             self.chats.insert(id.into(), c);
         }
@@ -269,13 +270,13 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 impl Bridge {
     fn annotate(&mut self, files: &mut Files, m: &mut Value, name: &str) {
-        self.update(m);
         if m["id"] == 0 && self.ready {
             let platform = match std::env::consts::OS {
                 "macos" => "darwin",
                 "windows" => "win32",
                 other => other,
             };
+            m["protocol"] = 2.into();
             m["computer"] = json!({"name":name,"platform":platform});
         }
         let chat = m["ev"]
@@ -300,6 +301,7 @@ impl Bridge {
 
 pub(super) async fn conversation(
     name: String,
+    device: String,
     mut incoming: Receiver<String>,
     outgoing: Sender<String>,
 ) -> Result<()> {
@@ -323,14 +325,38 @@ pub(super) async fn conversation(
         ))
         .await?;
     let mut b = Bridge::default();
-    let mut files = Files::default();
+    let path = crate::state_dir().join("mobile.sqlite3");
+    let mut journal = Journal::open(&path, &device)?;
+    let mut files = Files::open(&path, &device)?;
+    let mut queue = vec![];
+    let mut group = Batch::default();
     let mut subscribed = false;
     let mut theme = Value::Null;
     let mut poll = tokio::time::interval(Duration::from_secs(3));
     let deadline = tokio::time::sleep(Duration::from_secs(10));
     tokio::pin!(deadline);
     loop {
+        if group
+            .until
+            .is_some_and(|t| t <= tokio::time::Instant::now())
+        {
+            let mut batch = std::mem::take(&mut group);
+            for m in &mut batch.messages {
+                journal.complete(m)?;
+                b.update(m);
+                b.annotate(&mut files, m, &name);
+            }
+            journal.record(&mut batch.messages)?;
+            outgoing
+                .send(serde_json::to_string(&batch.messages)?)
+                .await?;
+            // One phone frame returns one credit. Return the rest locally.
+            for _ in 1..batch.frames {
+                socket.send(Message::text(r#"{"ack":1}"#)).await?;
+            }
+        }
         tokio::select! {
+            _=tokio::time::sleep_until(group.until.unwrap_or_else(tokio::time::Instant::now)),if group.until.is_some()=>continue,
             _=&mut deadline,if !b.ready=>anyhow::bail!("engine timeout"),
             _=poll.tick(),if b.ready=>{
                 files.expire();
@@ -345,22 +371,47 @@ pub(super) async fn conversation(
                 let msg=msg?;
                 if msg.is_close(){break}
                 if !msg.is_text(){continue}
-                let mut batch:Vec<Value>=serde_json::from_str(msg.to_text()?)?;
-                for m in &mut batch {b.annotate(&mut files,m,&name)}
-                outgoing.send(serde_json::to_string(&batch)?).await?;
+                let batch:Vec<Value>=serde_json::from_str(msg.to_text()?)?;
+                let now=tokio::time::Instant::now();
+                if group.add(batch,now){group.until=Some(now)}
             }
-            raw=incoming.recv()=>{
-                let Some(raw)=raw else{break};
+            raw=next_request(&mut incoming,&mut queue)=>{
+                let Some(input)=raw? else{break};
                 ensure!(b.ready,"uninitialized session");
-                let input:Value=serde_json::from_str(&raw)?;
+                if input["op"]=="sync.ack" {journal.ack(input["position"].as_u64().context("position")?)?;continue}
                 if input["ack"]==1 {socket.send(Message::text(r#"{"ack":1}"#)).await?;continue}
                 let id=input["id"].as_u64().filter(|v|(1..=9007199254740991).contains(v)).context("invalid id")?;
                 if let Some(reply)=b.probe(&input){outgoing.send(reply.to_string()).await?;continue}
                 let op=input["op"].as_str().unwrap_or_default();
                 let chat=input["chat"].as_str().unwrap_or_default();
-                if matches!(op,"upload.part"|"picture.part") {
+                if op=="sync" {
+                    let snapshot=Value::Array(b.chats.values().cloned().collect());
+                    let data=journal.sync(input["stream"].as_str().unwrap_or_default(),input["after"].as_u64().unwrap_or_default(),&snapshot)?;
+                    outgoing.send(json!([{"id":id,"ok":true,"part":true,"data":data}]).to_string()).await?;
+                    continue
+                }
+                let marked=matches!(op,"chat.send"|"upload.send"|"chat.answer") && input.get("command").is_some();
+                let command=input["command"].as_str().unwrap_or_default();
+                if op=="command.status" || marked {
+                    let status=journal.status(chat,command)?;
+                    if op=="command.status" {
+                        if status=="unknown" && journal.valid(command) && b.chats.contains_key(chat) {
+                            socket.send(Message::text(journal.probe(&input).to_string())).await?;
+                        }else{
+                            outgoing.send(json!([{"id":id,"ok":true,"part":true,"data":status}]).to_string()).await?;
+                        }
+                        continue
+                    }
+                    if status!="missing" || !journal.claim(chat,command)? {
+                        let status=journal.status(chat,command)?;
+                        outgoing.send(json!([{"id":id,"ok":status=="accepted","part":true,"status":status}]).to_string()).await?;
+                        continue
+                    }
+                }
+                if matches!(op,"upload.status"|"upload.part"|"picture.part") {
                     let result=if !b.chats.contains_key(chat){None}
                         else if op=="picture.part"{files.picture(&input)}
+                        else if op=="upload.status"{files.offset(&input).map(Value::from)}
                         else {files.part(&input).map(Value::from)};
                     outgoing.send(json!([{"id":id,"ok":result.is_some(),"part":true,"data":result}]).to_string()).await?;
                     continue
@@ -371,10 +422,18 @@ pub(super) async fn conversation(
                     }
                     Some(call)
                 });
-                let Some(call)=call else{
+                let Some(mut call)=call else{
+                    if marked {
+                        let mut reply=json!({"ok":false,"part":true});
+                        journal.tag(&input,&mut reply,false);
+                        journal.complete(&mut reply)?;
+                        outgoing.send(json!([reply]).to_string()).await?;
+                        continue
+                    }
                     outgoing.send(json!([{"id":id,"ok":false}]).to_string()).await?;
                     continue
                 };
+                if marked {journal.tag(&input,&mut call,false)}
                 if op=="unsub"{files.drop_chat(chat)}
                 if op=="chat.open" && !subscribed{
                     subscribed=true;
@@ -466,4 +525,49 @@ fn palette() -> Value {
         }
     }
     json!({"base":if name=="paper" || light && !matches!(name.as_str(),"ink"|"graphite"|"moss") {"paper"}else{"graphite"},"colors":colors})
+}
+mod journal;
+use journal::Journal;
+
+async fn next_request(rx: &mut Receiver<String>, queue: &mut Vec<Value>) -> Result<Option<Value>> {
+    if queue.is_empty() {
+        let Some(raw) = rx.recv().await else {
+            return Ok(None);
+        };
+        queue.push(serde_json::from_str(&raw)?);
+    }
+    while queue.len() < 5
+        && let Ok(raw) = rx.try_recv()
+    {
+        queue.push(serde_json::from_str(&raw)?);
+    }
+    // Stop and approvals can pass reads and chunks, never earlier commands.
+    let first = queue.iter().position(|v| {
+        !matches!(
+            v["op"].as_str(),
+            Some("upload.part" | "picture.part" | "chat.history")
+        )
+    });
+    let index = first
+        .filter(|i| matches!(queue[*i]["op"].as_str(), Some("chat.stop" | "chat.answer")))
+        .unwrap_or(0);
+    Ok(Some(queue.remove(index)))
+}
+
+#[derive(Default)]
+struct Batch {
+    messages: Vec<Value>,
+    until: Option<tokio::time::Instant>,
+    frames: usize,
+}
+impl Batch {
+    fn add(&mut self, mut values: Vec<Value>, now: tokio::time::Instant) -> bool {
+        let flush = values.iter().any(|v| {
+            v["data"]["item"]["kind"] != "text" && v["data"]["state"]["status"] != "working"
+        });
+        self.until.get_or_insert(now + Duration::from_millis(24));
+        self.messages.append(&mut values);
+        self.frames += 1;
+        flush
+    }
 }
