@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+- Desktop mobile access now requires only OpenSSH alongside Kit. Existing phone pairings and v2 relays keep working.
+
 ## [0.24.2] - 2026-12-28
 
 ### Fixed

@@ -12,7 +12,6 @@
   "Use a name of up to 48 characters": "В названии должно быть не больше 48 символов",
   "Choose an existing SSH key file": "Выберите существующий файл ключа SSH",
   "Forget the paired phones before changing the server": "Перед сменой сервера отключите привязанные телефоны",
-  "Install Node.js 22.18 or newer to connect a phone": "Для подключения телефона установите Node.js 22.18 или новее",
   "Set up the phone server first": "Сначала настройте сервер для телефона",
   "Turn on mobile access first": "Сначала включите доступ с телефона",
   "This pairing request has expired": "Запрос на подключение устарел",

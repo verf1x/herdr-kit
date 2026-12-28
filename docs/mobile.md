@@ -60,7 +60,7 @@ The sign-in page should now load on a phone even with the computer offline. If p
 
 ### 3. Connect the computer
 
-Install Herdr Kit, Node.js 22.18 or newer and OpenSSH on the computer. In WSL use the same distribution as the engine. Verify the server host key first. For an existing SSH alias with passwordless key authentication and forwarding to `127.0.0.1:18740`, click the phone in the sidebar, enter the alias, the exact HTTPS address and a computer name, then **Save and connect**. The desktop installer includes the connector.
+Install Herdr Kit and OpenSSH on the computer. In WSL use the same distribution as the engine. Verify the server host key first. For an existing SSH alias with passwordless key authentication and forwarding to `127.0.0.1:18740`, click the phone in the sidebar, enter the alias, the exact HTTPS address and a computer name, then **Save and connect**. The engine opens SSH itself. Existing approved phones keep their access. To roll back, turn access off, reinstall the previous desktop version, make Node.js 22.18 or newer available and turn access on. Keep mobile-key.pem and mobile.json in place.
 
 For a separate SSH key restricted to just the relay, create a key on the computer. Set up a dedicated unprivileged `kit-link` login on the VPS with key-only access and `socat` at `/usr/bin/socat`. Install only the public key in its `authorized_keys` with this prefix on the same line. The [OpenSSH restrictions](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT) disable shell commands and arbitrary forwarding for the key.
 
@@ -81,7 +81,7 @@ Use this command on the computer for the restricted key. The SSH host must alrea
 ## Troubleshooting and updates
 
 - **Camera** – the page reads the code locally. Frames stay on the phone. The camera stops after a scan, on cancel or when the page is hidden. If it is unavailable, check browser permissions or enter the code manually. When upgrading from 0.14.0, change `camera=()` to `camera=(self)` in the site’s `Permissions-Policy` header and reload nginx.
-- **Offline** – check the computer, SSH key, relay and certificate. `herdr-kitd mobile status` omits the pairing code. If Node moved, turn access off and on with the new Node on your PATH.
+- **Offline** – check the computer, SSH key, relay and certificate. `herdr-kitd mobile status` omits the pairing code.
 - **New phone or browser** – generate a fresh invitation. The code in the URL fragment is cleared when the page loads. Avoid sharing the QR code, screenshots or the output of `mobile pair` or `mobile show`.
 - **Update** – update the desktop normally. On the VPS run `git pull --ff-only`, repeat the install commands from `npm ci` through `ln -sfn` for the new revision, skipping `useradd`. Update the unit and nginx configuration if changed, then `sudo systemctl restart herdr-kit-phone`. Reload the web app.
 - **Previous connector** – `node mobile/computer.js` and its persistent access key still work with the updated relay. Stop that process before switching to QR pairing. The desktop switch controls only the built-in connector. An old key grants full mobile access while its old connector runs. The relay can see that traffic.

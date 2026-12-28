@@ -23,36 +23,6 @@ fn read(name: &str) -> Result<Value> {
     Ok(serde_json::from_slice(&fs::read(state_dir().join(name))?)?)
 }
 
-fn node() -> Result<String> {
-    let mut command = std::process::Command::new("node");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
-    let out = command
-        .args(["-p", "process.versions.node + '\\n' + process.execPath"])
-        .env_remove("NODE_OPTIONS")
-        .stdin(Stdio::null())
-        .output()?;
-    let text = String::from_utf8(out.stdout)?;
-    let mut lines = text.lines();
-    let mut version = lines
-        .next()
-        .unwrap_or_default()
-        .split('.')
-        .map(|s| s.parse::<u32>().unwrap_or(0));
-    let path = lines.next().unwrap_or_default();
-    ensure!(
-        out.status.success()
-            && (version.next().unwrap_or(0), version.next().unwrap_or(0)) >= (22, 18)
-            && Path::new(path).is_absolute()
-            && Path::new(path).is_file(),
-        "node"
-    );
-    Ok(path.to_string())
-}
-
 fn valid(ssh: &str, origin: &str) -> bool {
     let host = regex::Regex::new(r"^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
         .unwrap();
@@ -99,8 +69,7 @@ fn configure(s: &mut Value, args: &[String]) -> Result<()> {
             || (s["origin"] == origin && s["ssh"] == ssh),
         said!("Forget the paired phones before changing the server")
     );
-    let runtime = node().context(said!("Install Node.js 22.18 or newer to connect a phone"))?;
-    *s = json!({"ssh":ssh,"stdio":stdio,"origin":origin,"name":name,"keyPath":key,"node":runtime,
+    *s = json!({"ssh":ssh,"stdio":stdio,"origin":origin,"name":name,"keyPath":key,
         "enabled":false,"generation":Uuid::new_v4().to_string(),"devices":s["devices"]});
     Ok(())
 }
@@ -196,11 +165,6 @@ fn change(s: &mut Value, live: &Value, op: &str, args: &[String], time: u64) -> 
     );
     match op {
         "on" | "off" => {
-            if op == "on" && !s["node"].as_str().is_some_and(|p| Path::new(p).is_file()) {
-                s["node"] = node()
-                    .context(said!("Install Node.js 22.18 or newer to connect a phone"))?
-                    .into();
-            }
             s["generation"] = Uuid::new_v4().to_string().into();
             s["enabled"] = (op == "on").into();
             s["offer"] = Value::Null;
@@ -268,93 +232,104 @@ pub fn cli(args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
-fn worker(s: &Value) -> Result<Child> {
-    let root = state_dir().join("phone-runtime");
-    macro_rules! source {
-        ($name:literal) => {
-            ($name, include_str!(concat!("../", $name)))
-        };
-    }
-    for (name, code) in [
-        ("package.json", r#"{"type":"module"}"#),
-        source!("mobile/connector.js"),
-        source!("mobile/link.js"),
-        source!("mobile/secure.js"),
-        source!("mobile/channel.js"),
-        source!("mobile/bridge.js"),
-        source!("mobile/pictures.js"),
-        source!("mobile/desktop.js"),
-        source!("mobile/limits.js"),
-        source!("herdr/mods/kit/choice.js"),
-        source!("herdr/mods/kit/access.js"),
-    ] {
-        let file = root.join(name);
-        if !fs::read_to_string(&file).is_ok_and(|old| old == code) {
-            cache::write(&file, code)?;
-        }
-    }
-    let mut node = Command::new(s["node"].as_str().context("node")?);
+mod bridge;
+mod link;
+mod secure;
+
+fn tunnel(s: &Value) -> Result<Child> {
+    let ssh = s["ssh"].as_str().context("ssh")?;
+    ensure!(valid(ssh, s["origin"].as_str().context("origin")?));
+    let mut cmd = Command::new("ssh");
     #[cfg(windows)]
-    node.creation_flags(0x08000000);
-    Ok(node
-        .arg(root.join("mobile/connector.js"))
-        .arg(s["generation"].as_str().context("generation")?)
-        .arg(std::process::id().to_string())
-        .env("HERDR_KIT_STATE", state_dir())
-        .env_remove("NODE_OPTIONS")
+    cmd.creation_flags(0x08000000);
+    cmd.args([
+        "-T",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=12",
+        "-o",
+        "ForwardAgent=no",
+        "-o",
+        "ServerAliveInterval=20",
+        "-o",
+        "ServerAliveCountMax=3",
+        "-o",
+        "ControlMaster=no",
+        "-o",
+        "ControlPath=none",
+    ]);
+    if let Some(path) = s["keyPath"].as_str() {
+        cmd.args([
+            "-o",
+            "IdentitiesOnly=yes",
+            "-o",
+            "IdentityAgent=none",
+            "-i",
+            path,
+        ]);
+    }
+    if s["stdio"] == true {
+        cmd.args(["-o", "ClearAllForwardings=yes", ssh, "herdr-kit-phone"]);
+    } else {
+        cmd.args(["-W", "127.0.0.1:18740", ssh]);
+    }
+    Ok(cmd
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()?)
 }
 
-fn unavailable(generation: &str) {
-    let _ = cache::write(
-        &state_dir().join("mobile-live.json"),
-        json!({
-            "online":false,"error":"runtime","parent":std::process::id().to_string(),
-            "at":now(),"generation":generation
-        })
-        .to_string(),
-    );
+fn publish(generation: &str, mut live: Value) -> Result<()> {
+    live["parent"] = std::process::id().to_string().into();
+    live["generation"] = generation.into();
+    live["at"] = now().into();
+    cache::write(&state_dir().join("mobile-live.json"), live.to_string())
 }
 
 pub async fn supervise() {
-    let mut running: Option<(String, Child)> = None;
-    let settings = state_dir().join("mobile.json");
+    use tokio::time::{Instant, sleep};
+    let mut previous = Value::Null;
+    let mut retry = 1;
+    let mut next = Instant::now();
     loop {
-        let s = if settings.exists() {
-            read("mobile.json").unwrap_or_default()
-        } else {
-            Value::Null
-        };
-        let wanted = s["generation"].as_str().filter(|_| s["enabled"] == true);
-        let mut retry = false;
-        if let Some((key, mut child)) = running.take() {
-            if Some(key.as_str()) != wanted {
-                let _ = child.kill().await;
-            } else if matches!(child.try_wait(), Ok(None)) {
-                running = Some((key, child));
-            } else {
-                retry = true;
-            }
+        let s = read("mobile.json").unwrap_or_default();
+        if s["generation"] != previous {
+            previous = s["generation"].clone();
+            retry = 1;
+            next = Instant::now();
         }
-        if running.is_none()
-            && let Some(key) = wanted
+        if let Some(generation) = s["generation"]
+            .as_str()
+            .filter(|_| s["enabled"] == true && Instant::now() >= next)
         {
-            if !retry && let Ok(child) = worker(&s) {
-                running = Some((key.to_string(), child));
+            let start = Instant::now();
+            let _ = publish(generation, json!({"online":false}));
+            let error = match secure::Identity::load() {
+                Ok(identity) => {
+                    if let Ok(mut ssh) = tunnel(&s) {
+                        let _ = link::run(&mut ssh, generation, &identity).await;
+                        let _ = ssh.kill().await;
+                    }
+                    "tunnel"
+                }
+                Err(_) => "runtime",
+            };
+            let _ = publish(generation, json!({"online":false,"error":error}));
+            retry = if start.elapsed().as_secs() > 30 {
+                1
             } else {
-                unavailable(key);
-                tokio::time::sleep(Duration::from_secs(5)).await;
-                continue;
-            }
+                (retry * 2).min(30)
+            };
+            next = Instant::now() + Duration::from_secs(retry);
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
+        sleep(Duration::from_millis(500)).await;
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
