@@ -86,3 +86,9 @@ For continuous scrolling, run `bench/bench scroll`. In **Long history**, scroll 
 In a narrow window with Files open, open a thread with a long paragraph and two portrait images. Widen the window without leaving the thread. The paragraph should be as wide as when opening the thread directly in a wide window. Repeat without attachments and with a short reply.
 
 See the [mobile baseline](mobile-baseline.md) for the loopback benchmark and device test plan.
+
+## Embedded phone gateway
+
+After building Kit and installing test dependencies in `mobile`, run `HERDR_KIT_TEST_BINARY="$PWD/target/release/herdr-kitd" node --test mobile/gateway.test.js`. The test uses a temporary home, the v2 Node relay and the browser crypto module. A Rust helper replaces SSH with a loopback socket. It checks QR approval, tunnel recovery, encrypted ping, access denial and revocation across two sessions. To check rollback and compare gateways, also set `HERDR_KIT_TEST_LEGACY` to an absolute path to the v2 desktop build with the Node worker.
+
+On the [Windows baseline host](mobile-baseline.md) on 2026-12-28, we switched from Rust to the old worker and back without pairing again. With debug builds and no artificial delay, 30 consecutive denied `files.read` requests took 1.18 ms at p50 and 1.88 ms at p95 through Node, 1.30 and 1.67 ms through Rust (nearest rank, including encryption and the phone). After the last reply the gateway working set was 72.9 MiB including the Node child and 16.5 MiB for Rust. This measures one local session. The [full baseline](mobile-baseline.md) uses a simulated engine and a different workload. Repeat with actual SSH and the deployment VPS before switching installations.

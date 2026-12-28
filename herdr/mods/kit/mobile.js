@@ -97,14 +97,14 @@ export class Mobile {
       if (!this.state) return this.error ? action("open", T("Try again")) : muted(T("Connecting…"));
       if (!s.configured) return v_flex().gap(10).children([
         div().font_semibold().child(T("Connect your server")),
-        muted(T("Use your own Herdr Kit relay. Set up SSH and Node.js 22.18 or newer on this computer first.")),
+        muted(T("Use your own Herdr Kit relay. Set up SSH on this computer first.")),
         div().child(T("SSH host")), field(this.host),
         div().child(T("HTTPS address")), field(this.origin),
         div().child(T("Computer name")), field(this.name),
         row(button("configure", T("Save and connect"), cx => this.run(cx, "configure", this.host.value(), this.origin.value(), this.name.value()), true))
       ]);
       if (!s.enabled) return muted(T("Turn access on to reconnect paired phones. Your computer needs to be awake."));
-      if (s.error === "runtime") return muted(T("The connector could not start. Check Node.js and turn mobile access off and on."));
+      if (s.error === "runtime") return muted(T("The gateway could not load its key. Check access to mobile-key.pem."));
       if (!s.online) return muted(s.error ? T("Check the SSH connection and the relay. Herdr Kit will keep trying.") : T("Waiting for the server…"));
       if (pending) return center(
         div().mt(18).font_semibold().text_size(16).child(label(pending.name)),

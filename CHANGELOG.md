@@ -6,6 +6,10 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+
+- Desktop mobile access now requires only OpenSSH alongside Kit. Existing phone pairings and v2 relays keep working.
+
 ### Fixed
 
 - When you return to the phone, the PWA checks the connection and keeps your thread, reading position and draft visible while reconnecting.
