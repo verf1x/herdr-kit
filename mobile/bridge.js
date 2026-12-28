@@ -190,6 +190,9 @@ export function conversation(phone, address, follow, computer, Client = WebSocke
     try {
       if (!ready) return phone.close(1008);
       const input = JSON.parse(raw);
+      if (input.op==="ping" && Number.isSafeInteger(input.id) && input.id>0) {
+        return phone.send(JSON.stringify([{id:input.id,ok:true,part:true}]));
+      }
       if (input.ack === 1) return engine.send('{"ack":1}');
       if (input.op==="picture.part" && Number.isSafeInteger(input.id) && input.id>0) {
         const reply=data=>{

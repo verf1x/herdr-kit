@@ -1,3 +1,4 @@
+import { deviceKeys, publicText, nonce, sessionKeys } from "../secure.js";
 import { get } from "node:http";
 import assert from "node:assert/strict";
 import { once, on } from "node:events";
@@ -12,6 +13,12 @@ import { attach } from "../computer.js";
 import { createBridge } from "../server.js";
 import { timeline, layout, anchor, position, advance, viewport } from "../timeline.js";
 import { percentiles } from "./summary.js";
+
+// Simulate browsers without native Base64 in this process only.
+if (process.argv.includes("--legacy-base64")) {
+  delete Uint8Array.prototype.toBase64;
+  delete Uint8Array.fromBase64;
+}
 
 const runs=Number(process.argv[2]??30), delay=Number(process.argv[3]??20);
 assert(Number.isInteger(runs) && runs>0 && runs<=1000);
@@ -86,9 +93,17 @@ async function sample() {
     assert.notEqual(frame.ok,false);
     return frame;
   }
+  let part;
   async function call(op,fields={}) {
-    await send(JSON.stringify({id:++id,op,chat:"shop",...fields}));
+    const text=JSON.stringify({id:++id,op,chat:"shop",...fields});
+    if (op==="upload.part") {
+      part=text;
+      result.partEncodeMs=now()-start;
+      result.partBytes=Buffer.byteLength(text);
+    }
+    await send(text);
     const frame=await receive();
+    if (op==="upload.part") result.partRoundTripMs=now()-sentAt;
     if (op==="chat.send") result.serverMs=now()-sentAt;
     assert.equal(frame.id,id);
     return frame.data;
@@ -166,6 +181,30 @@ async function sample() {
   const {user,system}=process.cpuUsage(cpu);
   result.cpuMs=(user+system)/1000;
   result.rssBytes=process.memoryUsage().rss;
+  // Measure the warm path separately to keep the original counters comparable.
+  const up=result.upBytes, down=result.downBytes;
+  start=now();
+  await send(JSON.stringify({id:++id,op:"ping"}));
+  assert.deepEqual(await receive(),{id,ok:true,part:true});
+  result.liveResumeMs=now()-start;
+  result.probeBytes=result.upBytes-up+result.downBytes-down;
+  result.upBytes=up; result.downBytes=down;
+
+  if (!process.argv.includes("--codec")) return result;
+  // The legacy loopback path is plaintext. Time the same part with v2 peers.
+  const a=await deviceKeys(), b=await deviceKeys();
+  const computer={key:await publicText(a.publicKey),nonce:nonce()};
+  const peer={key:await publicText(b.publicKey),nonce:nonce()};
+  const from=await sessionKeys({privateKey:b.privateKey,computer,phone:peer,origin});
+  const to=await sessionKeys({privateKey:a.privateKey,computer,phone:peer,origin,desktop:true});
+  start=now();
+  const sealed=await from.seal(part);
+  result.sealMs=now()-start;
+  result.sealedBytes=Buffer.byteLength(sealed);
+  start=now();
+  const opened=await to.open(sealed);
+  result.openMs=now()-start;
+  assert.equal(opened,part);
   return result;
 }
 

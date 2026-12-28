@@ -4,12 +4,14 @@ const utf8 = new TextEncoder();
 const read = new TextDecoder("utf-8",{fatal:true});
 
 function encode(bytes) {
+  if (bytes.toBase64) return bytes.toBase64();
   let s = "";
   for (let i=0; i<bytes.length; i+=32768) s += String.fromCharCode(...bytes.subarray(i,i+32768));
   return btoa(s);
 }
 function decode(s) {
   if (typeof s !== "string") throw Error();
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
   const raw = atob(s), bytes = new Uint8Array(raw.length);
   for (let i=0; i<raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;

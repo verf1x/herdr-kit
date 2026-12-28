@@ -491,6 +491,7 @@ export default {
   "Reply from": "Ответ",
   "Message from": "Сообщение от",
   "Broke off": "Прервался",
+  "Messages may be out of date": "Сообщения могли устареть",
   "No connection": "Нет связи",
   "Attempt {0} of {1}": "Попытка {0} из {1}",
   "Trying again": "Пробую снова",
