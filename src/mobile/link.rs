@@ -13,6 +13,31 @@ use tokio::{
 
 const LIMIT: usize = 16 * 1024 * 1024;
 
+// Reserve room for small control messages while a chunk is being persisted.
+// The existing four-frame budget for large payloads must not grow.
+const CONTROL_SLOTS: usize = 12;
+fn enqueue(input: &mpsc::Sender<String>, plain: String) -> Result<()> {
+    ensure!(
+        plain.len() <= 1024 || input.capacity() > CONTROL_SLOTS,
+        "busy"
+    );
+    input.try_send(plain).map_err(|_| anyhow::anyhow!("busy"))
+}
+
+#[cfg(test)]
+#[test]
+fn a_chunk_and_a_burst_of_snapshot_receipts_share_a_bounded_queue() {
+    let (tx, _rx) = mpsc::channel(4 + CONTROL_SLOTS);
+    for _ in 0..4 {
+        enqueue(&tx, "a".repeat(1025)).unwrap();
+    }
+    assert!(enqueue(&tx, "a".repeat(1025)).is_err());
+    for _ in 0..CONTROL_SLOTS {
+        enqueue(&tx, r#"{"ack":1}"#.into()).unwrap();
+    }
+    assert!(enqueue(&tx, "{}".into()).is_err());
+}
+
 struct Bridge {
     // Signal disconnect before the request channel can yield buffered commands.
     output: mpsc::Receiver<String>,
@@ -37,7 +62,7 @@ fn approved<'a>(s: &'a Value, key: &Value) -> Option<&'a Value> {
 
 impl Phone {
     fn start(&mut self, s: &Value) -> Result<String> {
-        let (input, rx) = mpsc::channel(4);
+        let (input, rx) = mpsc::channel(4 + CONTROL_SLOTS);
         let (tx, output) = mpsc::channel(2);
         let name = s["name"].as_str().unwrap_or("Herdr Kit").to_owned();
         tokio::spawn(bridge::conversation(
@@ -62,10 +87,7 @@ impl Phone {
     ) -> Result<Option<String>> {
         if let Some(bridge) = &self.bridge {
             let plain = self.keys.as_mut().context("keys")?.open(text)?;
-            bridge
-                .input
-                .try_send(plain)
-                .map_err(|_| anyhow::anyhow!("busy"))?;
+            enqueue(&bridge.input, plain)?;
             return Ok(None);
         }
         ensure!(self.request.is_null() && text.len() <= 2048);
