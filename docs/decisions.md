@@ -25,6 +25,7 @@ What the owner chose and why. A new decision goes at the end of its section with
 - **Access from personal devices** (28.12.2026). To avoid configuring permissions for each phone, allow all projects on the computer after QR pairing and desktop approval. The [mobile plan](mobile-design.md) keeps full remote terminals and limits the Git UI to viewing diffs. Defer the earlier PIN and biometric lock proposal. Remote activity logs and OS management are out of scope.
 - **Independent navigation on each device** (28.12.2026). Keep the selected thread, scroll position and drafts local so users can work on different threads at once. Sync status, read state and pins. Review an interactive prototype of [both clients](mobile-design.md) before implementing the UI.
 - **Updates from the original Herdr Kit** (28.12.2026). Develop in the fork with the aim of contributing changes to KirillSachkov/herdr-kit. Keep that repository as the default update source. The [release plan](mobile-design.md) supersedes distributing production APKs from the fork. Kit retains its own version, the PWA, Android and Relay use calendar versions, and the protocol version determines compatibility.
+- **Independent development** (28.12.2026). This supersedes the plan to contribute mobile changes upstream. The owner manually brings selected upstream updates into the fork. Keep engine integration in the fork and move the VPS server and mobile clients into separate owner repositories for independent releases. See [component boundaries](mobile-design.md).
 
 ## Window
 

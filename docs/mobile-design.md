@@ -101,11 +101,11 @@ Android defaults to adaptive mode. Try to stay connected while agents work and s
 
 Evict old unpinned attachments first, then history from long-unopened threads, then old messages from the remaining threads. Automatic eviction always skips pinned threads, drafts and pending messages. If space is still short, warn the user and offer to raise the limit or free storage.
 
-Plan to distribute signed APKs through upstream GitHub Releases after upstream acceptance. Offer stable and experimental channels, automatic update checks, release notes and server compatibility checks. Require system confirmation for installation. Installation works without Google Play.
+Publish signed APKs through GitHub Releases in the mobile client repository. Offer stable and experimental channels, automatic update checks, release notes and server compatibility checks. Require system confirmation for installation. Installation works without Google Play.
 
 ## Mobile server
 
-Run the gateway inside herdr-kitd. Separate gateway, transport, sync, sessions, notifications and transfers in src/mobile/. Run herdr-relay separately on the VPS. Put protocol, the mobile-core prototype and relay in crates/. Keep the clients in mobile/ and android/.
+Run the gateway inside herdr-kitd in the fork. Separate transport, sync, sessions, notifications and transfers. Run herdr-relay independently on the VPS.
 
 | Queue | Traffic |
 | --- | --- |
@@ -173,7 +173,21 @@ Provide a single install script that configures nginx, TLS and systemd and tests
 
 ## Update source and versions
 
-Develop and test in the fork. Plan to contribute changes to [KirillSachkov/herdr-kit](https://github.com/KirillSachkov/herdr-kit). Keep it as the default installation and update source. Upstream distribution depends on maintainer acceptance. Until then, use fork builds for testing.
+Changes stay in the owner's projects. The owner manually brings selected updates from [upstream Kit](https://github.com/KirillSachkov/herdr-kit) into the fork. Exclude upstream PRs and automatic synchronization.
+
+Proposed split with working names for the two new repositories.
+
+| Repository | Responsibility | Releases |
+| --- | --- | --- |
+| verf1x/herdr-kit | Engine, embedded gateway, agents, device access, event journal and desktop integration | Desktop Kit and a versioned protocol definition with test fixtures |
+| verf1x/herdr-relay | VPS session routing, setup, diagnostics, Docker Compose and serving a built PWA | Linux server and installation tools |
+| verf1x/herdr-mobile | Android and PWA, shared client core prototype and parity tests | Signed APK and standalone PWA archive |
+
+Clients and relay pin the protocol definition. Check the current and previous versions. Defer a separate protocol repository.
+
+Before moving the PWA, bundle required desktop assets and translations. Verify each project builds without sibling checkouts and deploy the PWA archive on a VPS without Kit sources. Keep the embedded Node.js gateway in the fork until its Rust replacement passes verification. Preserve licenses and attribution during extraction.
+
+For mobile-enabled installations, we propose sourcing Kit from the fork and Relay and clients from their own repositories. Test that updates preserve the modified Kit build. Keep existing installations unchanged until compatible releases exist. Publish Preview builds first.
 
 | Component | Version |
 | --- | --- |
@@ -185,10 +199,10 @@ Use Herdr Kit as the app name and com.verf1x.herdrkit as the Android application
 
 ## Development and verification
 
-Follow the ten rollout stages above. Split each stage into linked issues with dependencies, acceptance criteria and checks. Keep issues and development PRs in the fork. Use a branch per task and separate worktrees for concurrent work. The agent takes an agreed task, implements it, runs checks, fixes failures, arranges independent review and updates documentation. The owner decides when to merge. Discuss architecture changes beyond the plan separately.
+Follow the ten rollout stages above. Split each stage into linked issues with dependencies, acceptance criteria and checks. Keep the overall plan in the fork. Open development PRs in the repository that owns the component. Use a branch per task and separate worktrees for concurrent work. The agent takes an agreed task, implements it, runs checks, fixes failures, arranges independent review and updates documentation. The owner decides when to merge. Discuss architecture changes beyond the plan separately.
 
 Compare against current upstream first. Version 0.21.0 already introduced continuous history and reading position restoration. Verify these on the latest version and measure remaining delays before redesigning them. Retain the 0.20.0 measurements as historical context.
 
 - Check affected components on Windows, Linux and macOS. Run Rust tests and Clippy, PWA tests, Android builds and tests, protocol compatibility and SQLite migration checks according to the PR scope. Compare performance for mobile architecture changes.
 - Test clean installation, upgrades and rollback before release. Run long load tests on a schedule and on demand. Schedule dependency checks.
-- Prepare the version in a dedicated PR. On a release tag, build Windows, Linux and macOS packages for x64 and ARM64, the signed APK, Linux Relay and PWA archive. Include checksums, actual component versions and English and Russian release notes.
+- Prepare versions in dedicated PRs per project. Tags build only that project’s components. Include checksums, versions, compatibility information and English and Russian release notes. Keep Windows, Linux and macOS builds for x64 and ARM64 in Kit.
