@@ -137,7 +137,7 @@ impl Files {
                 .query_row(
                     "SELECT COALESCE(SUM(length(bytes)),0) FROM upload_parts
                 WHERE device=? AND chat=? AND token=? AND name=? AND size=?",
-                    rusqlite::params![device, chat, token, name, size],
+                    rusqlite::params![&*device, chat, token, name, size],
                     |r| r.get(0),
                 )
                 .ok()?;
@@ -145,7 +145,7 @@ impl Files {
                 let same: bool = tx
                     .query_row(
                         "SELECT bytes=? FROM upload_parts WHERE device=? AND start=?",
-                        rusqlite::params![bytes, device, offset],
+                        rusqlite::params![bytes, &*device, offset],
                         |r| r.get(0),
                     )
                     .ok()?;
@@ -160,7 +160,7 @@ impl Files {
             }
             tx.execute(
                 "INSERT INTO upload_parts VALUES(?,?,?,?,?,?,?,unixepoch())",
-                rusqlite::params![device, chat, token, name, size, offset, bytes],
+                rusqlite::params![&*device, chat, token, name, size, offset, bytes],
             )
             .ok()?;
             tx.commit().ok()?;
