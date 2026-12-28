@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { isPage, resolve, fullOf, agentsOf, behind, going, handover, offered, upNext, leads, letter, opening, ago, changed, flags, speedsOf, suits, stuck, unlinked, wrong, modelName, parts, pasted, pick, place, summary, took, turns, wanted } from "../herdr/mods/kit/talk.js";
+import { runInfo, stepTitle, isPage, resolve, fullOf, agentsOf, behind, going, handover, upNext, leads, letter, opening, ago, changed, flags, speedsOf, suits, stuck, unlinked, wrong, modelName, parts, pasted, pick, place, summary, took, turns, wanted } from "../herdr/mods/kit/talk.js";
 const user = (id: string, ts = 1000) => ({ id, kind: "user", text: id, ts }), text = (id: string, more = {}) => ({ id, kind: "text", text: id, ts: 5000, ...more });
 const tool = (id: string, icon = "terminal", more = {}) => ({ id, kind: "tool", tool: { icon, title: id, st: "ok", ...more }, ts: 3000 });
 
@@ -55,8 +55,6 @@ test("what is being typed", () => {
   expect(wanted("сделай /rev", 11, "claude")).toEqual({ kind: "command", q: "rev", start: 7, end: 11, first: false });
   expect(wanted("скилл /a, да? /", 15, "claude")).toMatchObject({ q: "", start: 14 });
   expect(["one\n/", "(/", "«/", "и/", "1/", "http:/"].map(s => Boolean(wanted(s, s.length, "claude")))).toEqual([true, true, true, false, false, false]);
-  const all = [{ name: "clear", first: true }, { name: "review" }];
-  expect([true, false].map(first => offered(all, "", first).map((x: any) => x.name).join())).toEqual(["clear,review", "review"]);
   expect(wanted("сделай $rev", 11, "codex")).toMatchObject({ kind: "command", start: 7 });
   expect(wanted("/usr/bin", 8, "claude")).toBeNull();
   expect(wanted("глянь @src/ap и", 13, "claude")).toMatchObject({ kind: "file", q: "src/ap", start: 6, end: 13 });
@@ -155,4 +153,20 @@ test("Windows folders keep their drive or network share", () => {
   expect(resolve("C:/", "../../shop")).toBe("C:/shop");
   expect(resolve("\\\\server\\share\\dir", "../../shop")).toBe("//server/share/shop");
   expect(fullOf("D:/shop", "C:/site")).toBe("C:/site");
+});
+
+test("a run keeps its identity and says what goes on; a failed step stays inside it", () => {
+  const group = [tool("read", "file"), tool("test", "terminal", { st: "error" }), tool("server", "terminal", { st: "run", back: true }), tool("edit", "edit")];
+  const running = tool("again", "terminal", { st: "run" }), next = [...group, running];
+  expect(parts(next)[0].id).toBe(parts(group)[0].id);
+  expect(runInfo(next)).toEqual({ running, label: "1 edit, 3 commands, 1 file read" });
+  expect(runInfo(group)).toEqual({ running: undefined, label: "1 edit, 2 commands, 1 file read" });
+});
+
+test("command labels preserve descriptions and unfamiliar shell scripts", () => {
+  expect(stepTitle(tool("bun test src/shop.ts"))).toBe("Run tests");
+  expect(stepTitle(tool("Read shop", "terminal", { detail: "rg shop" }))).toBe("Read shop");
+  expect(stepTitle(tool("git diff --stat"))).toBe("Check changes");
+  expect(stepTitle(tool("npm test && npm run build"))).toBe("npm test && npm run build");
+  expect(stepTitle(tool("git status --short | head"))).toBe("git status --short | head");
 });

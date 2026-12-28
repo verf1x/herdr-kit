@@ -29,8 +29,22 @@ async function turn(t: Thread, u: any, p: any) {
   tell("turn/completed", { threadId, turn: { id: u.id, status: u.status, error: bad } });
 }
 const fork = (p: any) => { const from = read(p.threadId), n = p.beforeTurnId ? from.turns.findIndex(u => u.id === p.beforeTurnId) : from.turns.length; if (n < 0) throw new Error("no such turn"); const t = { ...structuredClone(from), id: id(), createdAt: now(), turns: structuredClone(from.turns.slice(0, n)) }; loaded.set(t.id, t); keep(t); return { thread: shown(t), model: "gpt-5.6" }; };
+let used = 72, resets = 2; const keys = new Set<string>();
 const does: Record<string, (p: any) => any> = {
   "model/list": () => ({ data: [["gpt-5.6", "GPT-5.6"], ["gpt-5.6-mini", "GPT-5.6 Mini"], ["gpt-5.5-codex", "GPT-5.5 Codex"]].map(([model, displayName]) => ({ model, displayName, description: "", hidden: false, serviceTiers: [{ id: "priority", name: "Fast" }, ...(model === "gpt-5.6" ? [{ id: "ultrafast", name: "Ultrafast" }] : [])], supportedReasoningEfforts: ["low", "medium", "high", "xhigh"].map(reasoningEffort => ({ reasoningEffort })) })) }),
+  "thread/compact/start": ({ threadId }) => {
+    const t = read(threadId), item = { type: "contextCompaction", id: id() }, turn = { id: id(), status: "inProgress", items: [item] };
+    t.turns.push(turn);
+    tell("turn/started", { threadId, turn });
+    tell("item/started", { threadId, turnId: turn.id, item });
+    setTimeout(() => {
+      turn.status = "completed"; keep(t);
+      tell("item/completed", { threadId, turnId: turn.id, item });
+      tell("thread/tokenUsage/updated", { threadId, tokenUsage: { last: { totalTokens: 3000 }, modelContextWindow: 258400 } });
+      tell("turn/completed", { threadId, turn });
+    }, 500);
+    return {};
+  },
   "thread/start": p => { const t: Thread = { id: id(), cwd: p.cwd, createdAt: now(), updatedAt: now(), turns: [] }; loaded.set(t.id, t); return { thread: shown(t), model: p.model ?? "gpt-5.6" }; },
   "thread/resume": p => { if (loaded.has(p.threadId)) loaded.delete(p.threadId); const t = read(p.threadId); loaded.set(t.id, t); return { thread: shown(t), model: "gpt-5.6" }; },
   "thread/fork": fork,
@@ -41,7 +55,15 @@ const does: Record<string, (p: any) => any> = {
   "thread/unsubscribe": p => { loaded.delete(p.threadId); return {}; },
   "thread/backgroundTerminals/list": () => ({ data: [] }),
   "skills/list": p => ({ data: [{ cwd: p.cwds[0], skills: [["review", "Review the changes"], ["docs", "Write the docs"]].map(([name, description]) => ({ name, description, enabled: true })) }] }),
-  "account/rateLimits/read": () => ({ rateLimits: { primary: { usedPercent: 23, windowDurationMins: 300, resetsAt: now() + 7200 } } }),
+  "account/rateLimits/read": () => ({ rateLimits: { primary: { usedPercent: used, windowDurationMins: 10080, resetsAt: now() + 4 * 86400 } }, rateLimitResetCredits: { availableCount: resets, credits: Array.from({ length: resets }, (_, i) => ({ id: `r${i}`, status: "available", expiresAt: now() + (i + 9) * 86400 })) } }),
+  // With ~/.codex/deaf the reset goes through and its answer is lost.
+  "account/rateLimitResetCredit/consume": p => {
+    if (keys.has(p.idempotencyKey)) return { outcome: "alreadyRedeemed" };
+    if (!used || !resets) return { outcome: used ? "noCredit" : "nothingToReset" };
+    keys.add(p.idempotencyKey); resets--; used = 0;
+    if (existsSync(`${homedir()}/.codex/deaf`)) throw new Error("no answer");
+    return { outcome: "reset" };
+  },
   "turn/interrupt": p => { stops.add(p.turnId); return {}; },
   "turn/start": p => { const t = loaded.get(p.threadId); if (!t) throw new Error(`thread not found: ${p.threadId}`); t.tier = p.serviceTier ?? t.tier; const u = { id: id(), status: "inProgress", items: [{ type: "userMessage", id: id(), clientId: p.clientUserMessageId, content: p.input }] }; t.turns.push(u); keep(t); setTimeout(() => turn(t, u, p)); return { turn: { id: u.id } }; },
   "turn/steer": () => { throw new Error("no active turn to steer"); },

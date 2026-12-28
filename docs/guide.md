@@ -19,7 +19,7 @@ How to use herdr-kit once it is [installed](../README.md#install). The keys name
    | Full access | works without questions |
 
    It starts with what the agent's own settings say.
-5. Write the task and press Enter. `@` puts in a file, `/` a skill of the agent, both anywhere in the text; at its very start `/` also lists the commands of the CLI. Pictures and files can be pasted or dropped.
+5. Write the task and press Enter. Use `@` for files and `/` for commands and skills. Pictures and files can be pasted or dropped.
 
 ## The list on the left
 
@@ -42,13 +42,25 @@ A thread keeps its place until you close it. Only the mark changes:
 - **While the agent works**, Enter puts a message into the queue over the field, and it goes when the agent has finished; ⌘Enter sends it at once, Esc stops the agent. The arrow at a waiting message, or ⌘Enter in an empty field, sends it into the conversation right away; the pencil takes it back to edit. An agent that can't hear you in the middle of an answer gets the message after it.
 - **The pencil** at your message starts the conversation anew from there, **the branch** at an answer goes on in a copy. The files of the project are not rolled back.
 - **Change the agent or the model** whenever you like: pick another in the field, and it answers, knowing what was said. Out of limits? The error has a button “Continue with …”.
+- **Read earlier messages** – scroll up. More history appears as you approach it, including earlier parts of a long reply. Expand the work steps to read the entire group. While you read, incoming text leaves the page in place. Click the down arrow or **New messages** to follow the reply again.
+- **Move by keyboard** – with the message field empty, use Page Up and Page Down to move a screen at a time or Home and End to go to the first and last messages. In a draft these keys keep their text editing behaviour.
 - **Return to a message** – hover over the marks on the right. Scroll to preview each prompt and its reply, then click to jump. The magnifier or ⌘⇧H searches the opening words of your messages. Use ↑ and ↓ to choose, Enter to jump and Esc to dismiss. In a narrow window use the shortcut or the clock in ⌘F.
 - **Continue from this message…** – right-click your prompt or an agent reply, or use the arrow in the prompt list. A new session gets the conversation through that message. The original keeps its tasks. Both agents see the current files in the same folder.
 - **Hand off** – click the arrow in the header or beside a usage limit error. Choose an agent and model, then “Start session”. The agent receives the first request, latest exchange, recent steps and task list. “Read full history” asks it to read the chat snapshot first. Add a next step or copy the brief if needed. The original stays in the list.
 - **Assign a task** – under the same arrow choose “Get a reply” or “Independent”. The first brings the answer back to the original thread. Choose a new worktree to edit files in parallel.
 - **Copy an ID** – right-click in the conversation, on its title or on the thread in the list. The session ID belongs to the current agent. The thread ID stays the same when you switch agents. Paste either into search to return to the chat.
 - **Continue in the terminal** (the terminal icon in the header) gives the same session to the agent's own program.
-- ⌘F searches the chat, ↑ in an empty field goes through your earlier messages, `/clear` starts over.
+- ⌘F searches the chat. ↑ in an empty field goes through your earlier messages.
+
+## Commands in chat
+
+Type `/` at the start of a message. Chat actions appear first, followed by commands and skills the agent offers in this folder. Type part of a name, then click a row or use the arrows and Enter. Tab completes the name so you can add arguments. Esc closes the list.
+
+- `/compact` compresses the context after the current reply. Claude accepts instructions such as `/compact keep test results`. Use `/context` to see how full the context is.
+- `/clear` starts over in the same thread. Codex also accepts `/new`. When choosing a partial match, press Enter again to confirm. Finish pending work and empty the queue first. Find the previous conversation with `/resume`.
+- `/model` and `/effort` open the model and effort picker. You can also give a value directly, such as `/effort high`. `/permissions` opens the access menu. Where supported, `/plan` selects “Plan only” and `/default` selects “Ask first”.
+- `/usage` shows limits, `/diff` opens changes and `/rename` changes the thread title. `/fork` opens a copy of the conversation. `/side question` and `/btw question` send the question in a copy.
+- Skills also work inside messages and comments. With Codex, `$` lists just skills. Choosing one from the full list also inserts `$name`. Codex receives `/goal` directly. Use “Continue in the terminal” for commands that open a terminal screen.
 
 ## Agents hand out work
 

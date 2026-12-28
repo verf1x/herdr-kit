@@ -16,6 +16,8 @@ The window speaks English and Russian. Runs on macOS, Linux and [Windows](docs/w
 - **One chat for every agent.** Attachments, steps, questions, a queue, copies from any message, plan limits. The session is the same as in the terminal, and you can go on there.
 - **Switch the agent or the model in the middle of a chat.** The next message goes to the one you picked, and it knows what was said before. One that comes back goes on with its own session. Out of Claude? One button continues with Codex.
 - **Agents hand out work.** Ask in plain words: “let Codex check this”. A child thread appears under yours, and its answer comes back by itself.
+- **Continuous chat history.** Scroll up through long sessions and expanded steps. While the agent writes, the conversation stays where you left it. Click **New messages** to catch up.
+- **Commands in one line.** Expand the summary to see each step. Failed attempts stay inside, out of the way. Copy the command and its output separately.
 - **Everything from the keyboard.** ⌘1 … ⌘9 and ⌘⌥↓ move between threads, ⌘W closes one and shows its neighbour, ⌘/ lists the rest. Linux and Windows have a set of their own that leaves the terminal alone.
 - **A plain terminal.** ⌘T opens one where you are, the button at the top left in any project or folder. It stands in the list beside the threads. ⌘J opens one to the right of the conversation, in the folder of the thread; there can be several, and they go on when the panel is closed.
 - **Handoff.** The agent writes a short brief and a fresh one goes on from it, even when the first has hit its limit.
@@ -94,7 +96,7 @@ They all get the same chat: models and effort, access rights, permission cards w
 - Editing an earlier message starts a new session that is told what was said before. Only Claude Code and Codex go back in their own.
 - Gemini doesn't open a session by its number in a terminal.
 - Gemini runs with the project folder trusted, so it also reads the project's own Gemini settings.
-- Click **Left** to see when Claude Code and Codex limits reset in local time. Each square shows one of the last seven days, including today. Hover for the token count from local session logs, including cached input. You can turn on automatic refresh at 0%. While the sidebar is open, Herdr checks the balance after the scheduled reset.
+- Click **Left** to see what is left of the Claude Code and Codex limits and when they reset; hover over the time for the date. Codex also shows how many resets you have: press the button and confirm to use one. If the answer is lost, trying again won't use up a second one. Claude's resets are seen and used only on [claude.ai](https://support.claude.com/en/articles/17007452-limit-resets), the button opens that page. Each bar shows one of the last seven days, including today. Hover for the token count from local session logs, including cached input. You can turn on automatic refresh at 0%. While the sidebar is open, Herdr checks the balance after the scheduled reset.
 
 ## What it touches
 
