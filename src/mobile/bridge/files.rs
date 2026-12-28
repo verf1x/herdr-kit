@@ -47,6 +47,34 @@ fn decode(data: &Value, limit: usize) -> Option<Vec<u8>> {
     (bytes.len() <= limit).then_some(bytes)
 }
 
+fn picture_path(path: &Path, root: &Path) -> Option<PathBuf> {
+    let real = path.canonicalize().ok()?;
+    if !root.as_os_str().is_empty() && path.starts_with(root) {
+        return real.starts_with(root.canonicalize().ok()?).then_some(real);
+    }
+    // Outside the project even a parent directory must not redirect the link.
+    #[cfg(not(windows))]
+    if real != path {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // canonicalize adds a verbatim prefix on Windows. Check for junctions
+        // and symlinks directly instead of comparing different path formats.
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        for component in path.ancestors().filter(|p| p.file_name().is_some()) {
+            if fs::symlink_metadata(component).ok()?.file_attributes()
+                & FILE_ATTRIBUTE_REPARSE_POINT
+                != 0
+            {
+                return None;
+            }
+        }
+    }
+    Some(real)
+}
+
 fn local_link(link: &str) -> Option<String> {
     let mut input = link.bytes();
     let mut decoded = Vec::new();
@@ -342,7 +370,9 @@ impl Files {
                     return;
                 }
                 let path = root.join(path);
-                if !path.is_file() || list.iter().any(|p| p.path == path) {
+                if list.iter().any(|p| p.path == path)
+                    || !picture_path(&path, root).is_some_and(|p| p.is_file())
+                {
                     return;
                 }
                 let key = prior
@@ -377,7 +407,8 @@ impl Files {
                 && let Some(text) = item["text"].as_str()
             {
                 static LINK: LazyLock<regex::Regex> = LazyLock::new(|| {
-                    regex::Regex::new(r"\]\(\s*(?:<([^>\r\n]+)>|([^\s)]+))").unwrap()
+                    regex::Regex::new(r#"\]\(\s*(?:<([^>\r\n]+)>|([^\s)]+))(?:\s+"[^"\n]*")?\s*\)"#)
+                        .unwrap()
                 });
                 let mut fenced = false;
                 for line in text.lines() {
@@ -416,14 +447,7 @@ impl Files {
         if !offset.is_multiple_of(PART) || offset >= MAX {
             return None;
         }
-        let real = p.path.canonicalize().ok()?;
-        if p.path.starts_with(&p.root) && !p.root.as_os_str().is_empty() {
-            if !real.starts_with(p.root.canonicalize().ok()?) {
-                return None;
-            }
-        } else if fs::symlink_metadata(&p.path).ok()?.file_type().is_symlink() {
-            return None;
-        }
+        let real = picture_path(&p.path, &p.root)?;
         let mut opts = fs::OpenOptions::new();
         #[cfg(unix)]
         {
@@ -474,4 +498,49 @@ fn upload_survives_restart_but_is_consumed_once() {
         assert!(f.finish(&p).is_none());
     }
     fs::remove_file(path).unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_complete_picture_links_are_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("photo.png"), b"image").unwrap();
+        let mut files = Files::default();
+        for (text, count) in [
+            ("![missing](photo.png", 0),
+            ("![extra](photo.png words)", 0),
+            ("![closed](<photo.png> \"title\")", 1),
+        ] {
+            let mut data = json!({"item":{"kind":"text","id":"a","text":text}});
+            files.collect("shop", dir.path(), &mut data);
+            assert_eq!(rows(&data["item"]["mobilePictures"]).len(), count);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_picture_parent_cannot_redirect_after_announcement() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let root = base.join("shop");
+        let images = base.join("images");
+        let other = base.join("other");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&images).unwrap();
+        let file = images.join("photo.png");
+        fs::write(&file, b"\x89PNG\r\n\x1a\n12345678").unwrap();
+        let mut files = Files::default();
+        let mut data = json!({"item":{"id":"a","files":[{"image":true,"path":file}]}});
+        files.collect("shop", &root, &mut data);
+        let key = &data["item"]["mobilePictures"][0]["key"];
+        let request = json!({"chat":"shop","item":"a","offset":0,"key":key});
+        assert!(files.picture(&request).is_some());
+        fs::rename(&images, &other).unwrap();
+        std::os::unix::fs::symlink(&other, &images).unwrap();
+        assert!(files.picture(&request).is_none());
+        assert!(picture_path(&file, &root).is_none());
+    }
 }
