@@ -162,10 +162,28 @@ function call(op,fields={},done=()=>{},id=current,fail) {
     const command=Date.now()+"-"+crypto.randomUUID();
     const entry={id,op,fields:{...fields,command},done,fail};
     pc.commands.set(command,entry);
+    rememberCommands(pc);
     return dispatch(pc,entry);
   }
   pending.set(++seq,{op,done,pc,id,fail});
   pc.ws.send(JSON.stringify({id:seq,op,chat:local(id),...fields}));
+}
+// Persist only receipt references in this tab, never message or attachment contents.
+function rememberCommands(pc) {
+  try {
+    const key="receipts:"+pc.id;
+    if (!pc.commands?.size) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key,JSON.stringify([...pc.commands].map(([command,{id,op}])=>({command,id,op}))));
+  } catch {}
+}
+function restoreCommands(pc) {
+  if (pc.commands) return;
+  pc.commands=new Map();
+  try {
+    for (const {command,id,op} of JSON.parse(sessionStorage.getItem("receipts:"+pc.id)||"[]")) {
+      if (owner(id)===pc) pc.commands.set(command,{id,op,fields:{command},restored:true,done:()=>{}});
+    }
+  } catch {}
 }
 function settle(pc,entry,status) {
   if (status!=="accepted" && status!=="error") {
@@ -174,6 +192,7 @@ function settle(pc,entry,status) {
     return;
   }
   pc.commands.delete(entry.fields.command);
+  rememberCommands(pc);
   if (status==="accepted") entry.done();
   else {
     $("#error").textContent=T("Request failed");
@@ -186,7 +205,8 @@ function dispatch(pc,entry) {
 }
 function reconcile(pc,entry) {
   call("command.status",{command:entry.fields.command},status=>{
-    if (status==="missing" && !entry.unknown) dispatch(pc,entry);
+    if (status==="missing" && entry.restored) settle(pc,entry,"error");
+    else if (status==="missing" && !entry.unknown) dispatch(pc,entry);
     else settle(pc,entry,status);
   },entry.id,()=>settle(pc,entry,"unknown"));
 }
@@ -731,9 +751,13 @@ function composer() {
   $("#file").replaceChildren();
   if (file) {
     const progress=transfer?.id===current ? " · "+Math.floor(100*transfer.offset/file.size)+"%" : "";
-    const remove=button(file.name+progress,()=>{attachments.delete(current);composer();},"close");
+    const remove=button(file.name+progress,()=>{
+      if (transfer?.id===current) owner(current).transfer=null;
+      attachments.delete(current);
+      composer();
+    },"close");
     remove.type="button";
-    remove.disabled=field.readOnly;
+    remove.disabled=field.readOnly && transfer?.id!==current;
     $("#file").append(remove);
   }
   $("#attach").disabled=!ready || !loaded || field.readOnly;
@@ -946,6 +970,9 @@ function dropChats(pc) {
   for (const id of chats.keys()) if (id.startsWith(pc.id+":")) chats.delete(id);
 }
 function clearPrivateData(pc) {
+  pc.commands?.clear();
+  rememberCommands(pc);
+  pc.transfer=null;
   dropChats(pc);
   for (const map of [drafts,attachments,places]) {
     for (const id of map.keys()) if (id.startsWith(pc.id+":")) map.delete(id);
@@ -1031,6 +1058,7 @@ function connect(pc) {
         save();
         $("#error").textContent="";
         $("#key").value="";
+        restoreCommands(pc);
         pc.protocol=m.protocol;
         if (pc.protocol===2) resume(pc,m.data,show);
         else {
@@ -1039,17 +1067,17 @@ function connect(pc) {
           show(m.data);
         }
         function show(data) {
-        dropChats(pc);
-        for (const c of data) {
-          c.id=full(pc,c.id);
-          chats.set(c.id,c);
-        }
-        if (!$("#login").hidden) enter();
-        else if (owner(current)===pc) {
-          if (chats.get(current)?.open) call("chat.open",{limit:PAGE});
-          else select(null);
-        }
-        else list();
+          dropChats(pc);
+          for (const c of data) {
+            c.id=full(pc,c.id);
+            chats.set(c.id,c);
+          }
+          if (!$("#login").hidden) enter();
+          else if (owner(current)===pc) {
+            if (chats.get(current)?.open) call("chat.open",{limit:PAGE});
+            else select(null);
+          }
+          else list();
         }
       } else if (m.id==="usage" || m.ev==="usage") {
         pc.usage=m.data;
@@ -1084,7 +1112,7 @@ function connect(pc) {
         else fail?.(m);
         composer();
       }
-      }
+    }
     if (!batch[0]?.part) ws.send('{"ack":1}');
     if (batch.some(m=>m.seq!==undefined) && pc.protocol===2) applied(pc,position);
   };
@@ -1179,7 +1207,7 @@ $("#login").onsubmit=e=>{e.preventDefault();add($("#key").value.trim());};
 $("#logout").onclick=async ()=>{
   const records = [...computers.values()];
   computers.clear();
-  for (const pc of records) { clearTimeout(pc.retry); pc.ws?.close(); }
+  for (const pc of records) { clearPrivateData(pc); clearTimeout(pc.retry); pc.ws?.close(); }
   await Promise.allSettled(records.filter(pc=>pc.host || pc.offer).map(pc=>forget(pc.id)));
   for (const k of ["key","computers","desktopPalette"]) localStorage.removeItem(k);
   location.reload();
