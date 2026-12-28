@@ -62,3 +62,25 @@ node mobile/bench/run.js 30 20 --codec
 A separate probe on the live socket took 28.68 ms including the outbound delay and exchanged 52 bytes, outside those totals. The 1 MiB part occupied 1,398,213 bytes as JSON. Base64 and JSON encoding took 2.40 ms and the round trip from send to acknowledgement took 36.96 ms, excluding the delay.
 
 The optional codec pass seals and opens that same JSON locally after each run. Its allocations affect subsequent RSS samples. The v2 payload stayed at 1,864,308 bytes. Sealing fell from 81.62 to 5.40 ms and opening from 8.27 to 3.63 ms ([fallback](../mobile/bench/before.json), [native](../mobile/bench/after.json)). The [mobile client tests](https://github.com/verf1x/herdr-kit-mobile) simulate sleep and network changes in Chromium. Physical tests remain outstanding.
+
+## Gateway comparison, 2026-12-29
+
+On the same Windows host we ran the v2 desktop with its Node worker, then the Rust gateway from #7 (3fa17de). The Node worker runs the same JavaScript in both comparisons. Its launcher was a debug build. We repeated the run with an optimized Rust gateway because debug builds spent much longer on large files.
+
+```sh
+HERDR_KIT_TEST_LEGACY=/path/to/v2/herdr-kitd \
+HERDR_KIT_TEST_BINARY=/path/to/rust/herdr-kitd \
+node --test mobile/gateway.test.js
+```
+
+The test pairs once, changes gateways in a temporary home and opens a new chat before any list update. It uses the real v2 relay and encryption. A loopback socket replaces SSH and a test engine answers chat requests. No agent runs. Each column gives p50 / p95 in milliseconds over 30 cycles on one connection per gateway, including the first cycle. No network delay is added.
+
+| Operation | Node (1) | Rust debug | Node (2) | Rust release |
+| --- | ---: | ---: | ---: | ---: |
+| Denied files.read | 1.12 / 1.79 | 1.17 / 1.41 | 1.13 / 1.58 | 0.86 / 1.01 |
+| History | 4.59 / 7.01 | 18.99 / 22.88 | 4.36 / 5.63 | 2.20 / 4.57 |
+| First update | 20.52 / 26.00 | 19.07 / 27.34 | 19.11 / 25.71 | 19.09 / 24.71 |
+| Eighth update | 129.27 / 135.07 | 127.52 / 136.50 | 127.49 / 133.69 | 128.53 / 134.92 |
+| Attachment | 41.57 / 64.78 | 618.47 / 664.07 | 36.43 / 42.95 | 41.09 / 51.58 |
+
+The phone measures history through decoding 120 messages of 256 bytes each. Both update timers start at send. The test engine adds 64 bytes every 10 ms and the phone checks all eight updates in order. Attachment time includes Base64 encoding, sending one 1 MiB part, saving it, comparing all bytes at the engine and receiving the reply to `upload.send`. These numbers exclude rendering and the later SQLite changes.
