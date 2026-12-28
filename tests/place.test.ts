@@ -3,8 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { build, keyOf, names, noteHeight } from "../herdr/mods/kit/diff.js";
 import { Folders } from "../herdr/mods/kit/folders.js";
-import { inTurn, mail, talk } from "../herdr/mods/kit/mail.js";
+import { inTurn, mail, once, talk } from "../herdr/mods/kit/mail.js";
 import { target } from "../herdr/mods/kit/markdown.js";
+import { EARLY, GONE } from "../herdr/mods/kit/talk.js";
 import { blockOf, left, next, pick, room, runs, sides, SLOTS } from "../herdr/mods/kit/slots.js";
 import { folderOf, startOf, there, where } from "../herdr/mods/kit/where.js";
 
@@ -16,6 +17,70 @@ test("a burst of questions goes in order, a few at a time, and one refused doesn
   const send = inTurn(async (x: string) => { if (busy >= 2) throw new Error("queue is full"); most = Math.max(most, ++busy); sent.push(x); await Bun.sleep(1); busy--; if (x === "bad") throw new Error("bad"); }, 2);
   const l = await Promise.allSettled(["a", "bad", "b", "c", "d"].map(send));
   expect([sent, most, l.map(x => x.status)]).toEqual([["a", "bad", "b", "c", "d"], 2, ["fulfilled", "rejected", "fulfilled", "fulfilled", "fulfilled"]]);
+});
+
+test("a write nobody will ever hear of gives its place back", async () => {
+  // Herdr drops a write with the view it was asked from: the promise stays as it is.
+  let now = 0; const sent: string[] = [], ends: (() => void)[] = [];
+  const send = inTurn((x: string) => { sent.push(x); return new Promise<void>(r => { ends.push(r); }); }, 2, () => now);
+  for (const x of ["a", "b", "c", "d", "e"]) send(x);
+  await Bun.sleep(1);
+  expect(sent).toEqual(["a", "b"]);
+  now = 2000; send.free(3000); await Bun.sleep(1);
+  expect(sent).toEqual(["a", "b"]);
+  now = 4000; send.free(3000); await Bun.sleep(1);
+  expect(sent).toEqual(["a", "b", "c", "d"]);
+  // One that comes back after all doesn't give away a second place.
+  ends[0](); await Bun.sleep(1);
+  expect(sent.length).toBe(4);
+  ends[2](); await Bun.sleep(1);
+  expect(sent.length).toBe(5);
+});
+
+test("a message whose answer was lost is asked about by its mark, and only one the engine hasn't got comes back", async () => {
+  let up = true, now = 0, sent: any[] = [], has = true;
+  const go = (answer: (op: string, args: any) => Promise<any>) => once({ call: (op, args) => { sent.push([op, args]); return answer(op, args); }, linked: () => up, rest, clock: () => now }, "chat.send", { chat: "a", text: "go on" }, 5000);
+  // The long wait for an answer ends only when a test says so. Herdr's timer gives something with it, and that is no answer.
+  let silent = false;
+  const rest = async (ms: number) => { if (ms >= 10_000 && !silent) return new Promise<void>(() => {}); now += ms; await Bun.sleep(0); if (now >= 1000) up = true; return {}; };
+  const gone = () => { up = false; return Promise.reject(new Error(GONE)); };
+  // It got there: nothing comes back. The question waits for the link, and is asked again when that goes again.
+  let n = 0;
+  await go(op => op === "chat.send" ? gone() : n++ ? Promise.resolve(has) : (up = false, now = 0, Promise.reject(new Error(GONE))));
+  expect(sent.map(x => x[0])).toEqual(["chat.send", "chat.sent", "chat.sent"]);
+  expect(sent[0][1].mark).toBe(sent[1][1].mark);
+  // It didn't, and an engine that knows no marks can't tell.
+  has = false; now = 0;
+  await expect(go(op => op === "chat.send" ? gone() : Promise.resolve(has))).rejects.toThrow("didn't get through");
+  now = 0;
+  await expect(go(op => op === "chat.send" ? gone() : Promise.reject(new Error("unknown")))).rejects.toThrow("Look in the thread");
+  // Refused, or never on its way: no question.
+  sent = [];
+  for (const why of ["The chat is busy", EARLY]) await expect(go(() => Promise.reject(new Error(why)))).rejects.toThrow(why);
+  expect(sent.length).toBe(2);
+  // No answer at all, though the link is there: Herdr dropped the write, or the answer.
+  silent = true;
+  const mute = new Promise<any>(() => {});
+  await go(op => op === "chat.send" ? mute : Promise.resolve(true));
+  await expect(go(op => op === "chat.send" ? mute : Promise.resolve(false))).rejects.toThrow("didn't get through");
+  // One that takes long is waited for, and what it was refused for is told.
+  let asked = 0, refuse = (_e: Error) => {};
+  await expect(go(op => op === "chat.send" ? new Promise((_d, f) => { refuse = f; }) : new Promise(d => { asked++; refuse(new Error("Not sent")); d(false); }))).rejects.toThrow("Not sent");
+  expect(asked).toBe(2);
+  // The engine takes up both at once: a first no may only mean that it hasn't got to the message yet.
+  n = 0;
+  await go(op => op === "chat.send" ? mute : Promise.resolve(n++ > 0));
+  expect(n).toBe(2);
+  // The question itself may get lost: it is asked again.
+  n = 0;
+  await go(op => op === "chat.send" || !n++ ? mute : Promise.resolve(true));
+  expect(n).toBe(2);
+  // An engine that knows no marks isn't asked without end.
+  await expect(go(op => op === "chat.send" ? mute : Promise.reject(new Error("unknown")))).rejects.toThrow("Look in the thread");
+  // No link for good: the words come back all the same.
+  silent = false;
+  const never = once({ call: () => Promise.reject(new Error(GONE)), linked: () => false, rest: async ms => { if (ms >= 10_000) return new Promise<void>(() => {}); now += ms; }, clock: () => now }, "chat.send", { chat: "a" });
+  await expect(never).rejects.toThrow(GONE);
 });
 
 test("the list of projects follows the engine, and no press is lost on the way", async () => {

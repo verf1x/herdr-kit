@@ -189,6 +189,7 @@ async fn handle(app: &Arc<App>, client: &Arc<Client>, mut v: Value) -> Result<Va
             off(move || crate::tokens::week(days, since)).await
         }
         "usage" => Ok(app.usage.read(&app.codex, &app.hub, 15_000).await),
+        "usage.reset" => app.usage.reset(&app.codex, &app.hub).await,
         "root" => { let d = s("dir").to_owned(); Ok(json!({"top": git::top(Path::new(&d)).await, "project": history::project_of(&d)})) }
         "tree" => { let d = list("dirs"); off(move || files::tree(&root, &d)).await.context(said!("Couldn't read the folder")) }
         "find" => { let q = s("q").to_owned(); off(move || Ok(json!(files::find(&root, &q)))).await }
@@ -282,18 +283,23 @@ async fn handle(app: &Arc<App>, client: &Arc<Client>, mut v: Value) -> Result<Va
         }
         "chat.send" => {
             let c = chats.get(s("chat"))?;
-            if v["later"] == true { chats.later(&c, s("text"), &list("files")).await } else { chats.send(&c, s("text"), &list("files"), v["instead"].as_str()).await }.map(|_| Value::Null)
+            let job = async { if v["later"] == true { chats.later(&c, s("text"), &list("files")).await } else { chats.send(&c, s("text"), &list("files"), v["instead"].as_str()).await } };
+            chats.once(&c, s("mark"), job).await.map(|_| Value::Null)
         }
+        // A chat that isn't here any more has nothing of it.
+        "chat.sent" => Ok(match chats.get(s("chat")) { Ok(c) => c.sent(s("mark")).await, Err(_) => false }.into()),
         "chat.queue" => match s("do") {
             "now" => chats.now(&chats.get(s("chat"))?, s("of")).await,
             _ => chats.queued(&chats.get(s("chat"))?, s("of"), false).await,
         },
         "chat.job" => chats.job(&chats.get(s("chat"))?, s("of"), s("do") == "stop").await,
+        "chat.clear" => chats.clear(&chats.get(s("chat"))?).await.map(|_| Value::Null),
         "chat.compact" => chats.compact(&chats.get(s("chat"))?).await.map(|_| Value::Null),
+        "chat.history" => chats.history(&chats.get(s("chat"))?, &v).await,
         "chat.outline" => chats.outline(&chats.get(s("chat"))?).await,
         "chat.find" => chats.find(&chats.get(s("chat"))?, s("q")).await,
         "chat.stop" => chats.stop(&chats.get(s("chat"))?).await.map(|_| Value::Null),
-        "chat.answer" => chats.answer(&chats.get(s("chat"))?, &v).await.map(|_| Value::Null),
+        "chat.answer" => { let c = chats.get(s("chat"))?; chats.once(&c, s("mark"), chats.answer(&c, &v)).await.map(|_| Value::Null) }
         "chat.set" => chats.set(&chats.get(s("chat"))?, &v).map(|_| Value::Null),
         // A terminal's thread may have no chat yet: it gets one, so that it can be opened again.
         "chat.close" => {
