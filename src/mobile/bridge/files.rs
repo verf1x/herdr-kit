@@ -16,6 +16,7 @@ const MAX: usize = 25 * PART;
 #[derive(Default)]
 pub(super) struct Files {
     pending: Option<Upload>,
+    storage: Option<(rusqlite::Connection, String)>,
     refs: HashMap<String, Gallery>,
 }
 struct Upload {
@@ -46,6 +47,34 @@ fn decode(data: &Value, limit: usize) -> Option<Vec<u8>> {
     (bytes.len() <= limit).then_some(bytes)
 }
 
+fn picture_path(path: &Path, root: &Path) -> Option<PathBuf> {
+    let real = path.canonicalize().ok()?;
+    if !root.as_os_str().is_empty() && path.starts_with(root) {
+        return real.starts_with(root.canonicalize().ok()?).then_some(real);
+    }
+    // Outside the project even a parent directory must not redirect the link.
+    #[cfg(not(windows))]
+    if real != path {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // canonicalize adds a verbatim prefix on Windows. Check for junctions
+        // and symlinks directly instead of comparing different path formats.
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        for component in path.ancestors().filter(|p| p.file_name().is_some()) {
+            if fs::symlink_metadata(component).ok()?.file_attributes()
+                & FILE_ATTRIBUTE_REPARSE_POINT
+                != 0
+            {
+                return None;
+            }
+        }
+    }
+    Some(real)
+}
+
 fn local_link(link: &str) -> Option<String> {
     let mut input = link.bytes();
     let mut decoded = Vec::new();
@@ -70,6 +99,32 @@ fn local_link(link: &str) -> Option<String> {
     Some(path.to_owned())
 }
 impl Files {
+    pub(super) fn open(path: &Path, device: &str) -> anyhow::Result<Self> {
+        let db = rusqlite::Connection::open(path)?;
+        db.pragma_update(None, "journal_mode", "WAL")?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS upload_parts (
+            device TEXT, chat TEXT, token TEXT, name TEXT, size INTEGER,
+            start INTEGER, bytes BLOB, saved INTEGER, PRIMARY KEY(device,start));
+            DELETE FROM upload_parts WHERE device IN
+            (SELECT device FROM upload_parts GROUP BY device HAVING MAX(saved)<=unixepoch()-86400);")?;
+        Ok(Self {
+            storage: Some((db, device.into())),
+            ..Default::default()
+        })
+    }
+
+    pub(super) fn offset(&self, v: &Value) -> Option<usize> {
+        let (db, device) = self.storage.as_ref()?;
+        db.query_row(
+            "SELECT COALESCE(SUM(length(bytes)),0) FROM upload_parts
+            WHERE device=? AND chat=? AND token=? AND device IN
+            (SELECT device FROM upload_parts GROUP BY device HAVING MAX(saved)>unixepoch()-86400)",
+            [device.as_str(), v["chat"].as_str()?, v["token"].as_str()?],
+            |r| r.get(0),
+        )
+        .ok()
+    }
+
     pub(super) fn drop_chat(&mut self, chat: &str) {
         self.refs.remove(chat);
         if self.pending.as_ref().is_some_and(|p| p.chat == chat) {
@@ -91,12 +146,53 @@ impl Files {
         let offset = usize::try_from(v["offset"].as_u64()?).ok()?;
         let token = v["token"].as_str()?;
         let chat = v["chat"].as_str()?;
-        if token.len() > 64 || size > MAX || offset >= size {
+        if token.is_empty() || token.len() > 64 || size > MAX || offset >= size {
             return None;
         }
         let bytes = decode(&v["data"], PART)?;
         if bytes.len() != PART.min(size - offset) {
             return None;
+        }
+        if let Some((db, device)) = &mut self.storage {
+            let tx = db
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .ok()?;
+            let name = v["name"].as_str()?;
+            if name.encode_utf16().count() > 512 || !offset.is_multiple_of(PART) {
+                return None;
+            }
+            let current: usize = tx
+                .query_row(
+                    "SELECT COALESCE(SUM(length(bytes)),0) FROM upload_parts
+                WHERE device=? AND chat=? AND token=? AND name=? AND size=?",
+                    rusqlite::params![&*device, chat, token, name, size],
+                    |r| r.get(0),
+                )
+                .ok()?;
+            if offset < current {
+                let same: bool = tx
+                    .query_row(
+                        "SELECT bytes=? FROM upload_parts WHERE device=? AND start=?",
+                        rusqlite::params![bytes, &*device, offset],
+                        |r| r.get(0),
+                    )
+                    .ok()?;
+                return same.then_some(offset + bytes.len());
+            }
+            if current != offset {
+                return None;
+            }
+            if offset == 0 {
+                tx.execute("DELETE FROM upload_parts WHERE device=?", [&*device])
+                    .ok()?;
+            }
+            tx.execute(
+                "INSERT INTO upload_parts VALUES(?,?,?,?,?,?,?,unixepoch())",
+                rusqlite::params![&*device, chat, token, name, size, offset, bytes],
+            )
+            .ok()?;
+            tx.commit().ok()?;
+            return Some(offset + bytes.len());
         }
         if offset == 0 {
             let name = v["name"].as_str()?;
@@ -122,6 +218,31 @@ impl Files {
     }
     pub(super) fn finish(&mut self, v: &Value) -> Option<(String, Vec<u8>)> {
         self.expire();
+        if let Some((db, device)) = &mut self.storage {
+            let tx = db
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .ok()?;
+            let (name,size):(String,usize)=tx.query_row("SELECT name,size FROM upload_parts
+                WHERE device=? AND chat=? AND token=? AND saved>unixepoch()-86400 ORDER BY saved DESC LIMIT 1",
+                [device.as_str(),v["chat"].as_str()?,v["token"].as_str()?],|r|Ok((r.get(0)?,r.get(1)?))).ok()?;
+            let mut data = Vec::new();
+            {
+                let mut stmt = tx
+                    .prepare("SELECT bytes FROM upload_parts WHERE device=? ORDER BY start")
+                    .ok()?;
+                let mut parts = stmt.query([&*device]).ok()?;
+                while let Some(row) = parts.next().ok()? {
+                    data.extend_from_slice(row.get_ref(0).ok()?.as_blob().ok()?);
+                }
+            }
+            if data.len() != size {
+                return None;
+            }
+            tx.execute("DELETE FROM upload_parts WHERE device=?", [&*device])
+                .ok()?;
+            tx.commit().ok()?;
+            return Some((name, data));
+        }
         let p = self.pending.as_ref()?;
         if p.chat != v["chat"].as_str()?
             || p.token != v["token"].as_str()?
@@ -249,7 +370,9 @@ impl Files {
                     return;
                 }
                 let path = root.join(path);
-                if !path.is_file() || list.iter().any(|p| p.path == path) {
+                if list.iter().any(|p| p.path == path)
+                    || !picture_path(&path, root).is_some_and(|p| p.is_file())
+                {
                     return;
                 }
                 let key = prior
@@ -284,7 +407,8 @@ impl Files {
                 && let Some(text) = item["text"].as_str()
             {
                 static LINK: LazyLock<regex::Regex> = LazyLock::new(|| {
-                    regex::Regex::new(r"\]\(\s*(?:<([^>\r\n]+)>|([^\s)]+))").unwrap()
+                    regex::Regex::new(r#"\]\(\s*(?:<([^>\r\n]+)>|([^\s)]+))(?:\s+"[^"\n]*")?\s*\)"#)
+                        .unwrap()
                 });
                 let mut fenced = false;
                 for line in text.lines() {
@@ -323,14 +447,7 @@ impl Files {
         if !offset.is_multiple_of(PART) || offset >= MAX {
             return None;
         }
-        let real = p.path.canonicalize().ok()?;
-        if p.path.starts_with(&p.root) && !p.root.as_os_str().is_empty() {
-            if !real.starts_with(p.root.canonicalize().ok()?) {
-                return None;
-            }
-        } else if fs::symlink_metadata(&p.path).ok()?.file_type().is_symlink() {
-            return None;
-        }
+        let real = picture_path(&p.path, &p.root)?;
         let mut opts = fs::OpenOptions::new();
         #[cfg(unix)]
         {
@@ -357,5 +474,73 @@ impl Files {
         let mut buf = vec![0; PART.min(size - offset)];
         f.read_exact(&mut buf).ok()?;
         Some(json!({"type":kind,"size":size,"data":BASE64.encode(&buf)}))
+    }
+}
+#[cfg(test)]
+#[test]
+fn upload_survives_restart_but_is_consumed_once() {
+    let path = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let p = json!({"name":"file","chat":"shop","token":"a","size":PART+1,"data":BASE64.encode(&vec![1;PART]),"offset":0});
+    {
+        let mut f = Files::open(&path, "a").unwrap();
+        assert_eq!(f.part(&p), Some(PART));
+        assert_eq!(f.part(&p), Some(PART));
+    }
+    {
+        let mut f = Files::open(&path, "a").unwrap();
+        assert_eq!(Files::open(&path, "b").unwrap().offset(&p), Some(0));
+        assert_eq!(f.offset(&p), Some(PART));
+        let mut end = p.clone();
+        end["offset"] = PART.into();
+        end["data"] = "Ag==".into();
+        assert_eq!(f.part(&end), Some(PART + 1));
+        assert_eq!(f.finish(&p).unwrap().1[PART], 2);
+        assert!(f.finish(&p).is_none());
+    }
+    fs::remove_file(path).unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_complete_picture_links_are_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("photo.png"), b"image").unwrap();
+        let mut files = Files::default();
+        for (text, count) in [
+            ("![missing](photo.png", 0),
+            ("![extra](photo.png words)", 0),
+            ("![closed](<photo.png> \"title\")", 1),
+        ] {
+            let mut data = json!({"item":{"kind":"text","id":"a","text":text}});
+            files.collect("shop", dir.path(), &mut data);
+            assert_eq!(rows(&data["item"]["mobilePictures"]).len(), count);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn external_picture_parent_cannot_redirect_after_announcement() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let root = base.join("shop");
+        let images = base.join("images");
+        let other = base.join("other");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&images).unwrap();
+        let file = images.join("photo.png");
+        fs::write(&file, b"\x89PNG\r\n\x1a\n12345678").unwrap();
+        let mut files = Files::default();
+        let mut data = json!({"item":{"id":"a","files":[{"image":true,"path":file}]}});
+        files.collect("shop", &root, &mut data);
+        let key = &data["item"]["mobilePictures"][0]["key"];
+        let request = json!({"chat":"shop","item":"a","offset":0,"key":key});
+        assert!(files.picture(&request).is_some());
+        fs::rename(&images, &other).unwrap();
+        std::os::unix::fs::symlink(&other, &images).unwrap();
+        assert!(files.picture(&request).is_none());
+        assert!(picture_path(&file, &root).is_none());
     }
 }

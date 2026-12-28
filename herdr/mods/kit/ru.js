@@ -230,6 +230,8 @@ export default {
   "No threads found": "Тредов не найдено",
   "Answer each question": "Ответьте на каждый вопрос",
   "Queued": "В очереди",
+  "Check delivery": "Проверить доставку",
+  "Delivery uncertain. Check the conversation.": "Доставка не подтверждена. Проверьте переписку.",
   "Request failed": "Запрос не выполнен",
   "Check the access key": "Проверьте ключ доступа",
   "Minimize": "Свернуть",

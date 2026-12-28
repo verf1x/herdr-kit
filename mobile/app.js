@@ -156,8 +156,85 @@ const openChats = () => [...chats.values()].filter(c=>c.open && owner(c.id)?.onl
 function call(op,fields={},done=()=>{},id=current,fail) {
   const pc = owner(id);
   if (!pc?.online || pc.ws.readyState !== 1) return;
+  if (pc.protocol===2 && ["chat.send","upload.send","chat.answer"].includes(op) && !fields.command) {
+    pc.commands??=new Map();
+    if ([...pc.commands.values()].some(c=>c.id===id && c.op===op)) return;
+    const command=Date.now()+"-"+crypto.randomUUID();
+    const entry={id,op,fields:{...fields,command},done,fail};
+    pc.commands.set(command,entry);
+    rememberCommands(pc);
+    return dispatch(pc,entry);
+  }
   pending.set(++seq,{op,done,pc,id,fail});
   pc.ws.send(JSON.stringify({id:seq,op,chat:local(id),...fields}));
+}
+// Persist only receipt references in this tab, never message or attachment contents.
+function rememberCommands(pc) {
+  try {
+    const key="receipts:"+pc.id;
+    if (!pc.commands?.size) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key,JSON.stringify([...pc.commands].map(([command,{id,op}])=>({command,id,op}))));
+  } catch {}
+}
+function restoreCommands(pc) {
+  if (pc.commands) return;
+  pc.commands=new Map();
+  try {
+    for (const {command,id,op} of JSON.parse(sessionStorage.getItem("receipts:"+pc.id)||"[]")) {
+      if (owner(id)===pc) pc.commands.set(command,{id,op,fields:{command},restored:true,done:()=>{}});
+    }
+  } catch {}
+}
+function settle(pc,entry,status) {
+  if (status!=="accepted" && status!=="error") {
+    entry.unknown=true;
+    composer();
+    return;
+  }
+  pc.commands.delete(entry.fields.command);
+  rememberCommands(pc);
+  if (status==="accepted") entry.done();
+  else {
+    $("#error").textContent=T("Request failed");
+    entry.fail?.();
+  }
+  composer();
+}
+function dispatch(pc,entry) {
+  call(entry.op,entry.fields,(_,m)=>settle(pc,entry,m.status),entry.id,m=>settle(pc,entry,m.status));
+}
+function reconcile(pc,entry) {
+  call("command.status",{command:entry.fields.command},status=>{
+    if (status==="missing" && entry.restored) settle(pc,entry,"error");
+    else if (status==="missing" && !entry.unknown) dispatch(pc,entry);
+    else settle(pc,entry,status);
+  },entry.id,()=>settle(pc,entry,"unknown"));
+}
+function applied(pc,position) {
+  pc.position=position;
+  pc.ws.send(JSON.stringify({op:"sync.ack",position}));
+}
+function resume(pc,initial,show) {
+  pc.stream??=crypto.randomUUID();
+  const after=pc.position||0;
+  call("sync",{stream:pc.stream,after},data=>{
+    let last=after;
+    if (!Number.isSafeInteger(data.position) || data.position<0) return pc.ws.close();
+    if (!data.snapshot) {
+      // The welcome list and fresh chat.open supersede historical chat deltas.
+      // Keep ordered metadata that is not part of the list.
+      for (const event of data.events) {
+        if (event.seq!==++last) return pc.ws.close();
+        if (event.ev==="usage") pc.usage=event.data;
+        if (event.ev==="mobile.models") pc.catalog=event.data;
+      }
+      if (last!==data.position) return pc.ws.close();
+    }
+    show(data.snapshot||initial);
+    applied(pc,data.position);
+    for (const entry of pc.commands?.values()||[]) reconcile(pc,entry);
+    pc.transfer?.resume();
+  },full(pc,""),()=>pc.ws.close());
 }
 function button(text,action,symbol,cls="") {
   const b = el("button",text,cls);
@@ -664,13 +741,23 @@ function composer() {
   const field = $("textarea");
   const file=attachments.get(current);
   const transfer=owner(current)?.transfer;
-  field.readOnly=!!current && (transfer?.id===current || [...pending.values()].some(p=>p.id===current && ["chat.send","upload.send"].includes(p.op)));
+  const blocked=[...(owner(current)?.commands?.values()||[])].find(c=>c.id===current);
+  if (blocked?.unknown) {
+    const check=button(T("Check delivery"),()=>reconcile(owner(current),blocked));
+    check.type="button";
+    $("#error").replaceChildren(T("Delivery uncertain. Check the conversation.")," ",check);
+  }
+  field.readOnly=!!current && (!!blocked || transfer?.id===current || [...pending.values()].some(p=>p.id===current && ["chat.send","upload.send"].includes(p.op)));
   $("#file").replaceChildren();
   if (file) {
     const progress=transfer?.id===current ? " · "+Math.floor(100*transfer.offset/file.size)+"%" : "";
-    const remove=button(file.name+progress,()=>{attachments.delete(current);composer();},"close");
+    const remove=button(file.name+progress,()=>{
+      if (transfer?.id===current) owner(current).transfer=null;
+      attachments.delete(current);
+      composer();
+    },"close");
     remove.type="button";
-    remove.disabled=field.readOnly;
+    remove.disabled=field.readOnly && transfer?.id!==current;
     $("#file").append(remove);
   }
   $("#attach").disabled=!ready || !loaded || field.readOnly;
@@ -883,6 +970,9 @@ function dropChats(pc) {
   for (const id of chats.keys()) if (id.startsWith(pc.id+":")) chats.delete(id);
 }
 function clearPrivateData(pc) {
+  pc.commands?.clear();
+  rememberCommands(pc);
+  pc.transfer=null;
   dropChats(pc);
   for (const map of [drafts,attachments,places]) {
     for (const id of map.keys()) if (id.startsWith(pc.id+":")) map.delete(id);
@@ -950,8 +1040,13 @@ function connect(pc) {
       pc.probe=null;
       return;
     }
-    if (!batch[0]?.part) ws.send('{"ack":1}');
+    let position=pc.position||0;
     for (const m of batch) {
+      if (m.seq!==undefined && pc.protocol===2) {
+        if (m.seq<=position) continue;
+        if (m.seq!==position+1) return ws.close();
+        position=m.seq;
+      }
       if (m.id===0 && m.ok) {
         clearTimeout(timeout);
         pc.online=true;
@@ -963,17 +1058,27 @@ function connect(pc) {
         save();
         $("#error").textContent="";
         $("#key").value="";
-        dropChats(pc);
-        for (const c of m.data) {
-          c.id=full(pc,c.id);
-          chats.set(c.id,c);
+        restoreCommands(pc);
+        pc.protocol=m.protocol;
+        if (pc.protocol===2) resume(pc,m.data,show);
+        else {
+          for (const entry of pc.commands?.values()||[]) entry.unknown=true;
+          pc.transfer?.fail();
+          show(m.data);
         }
-        if (!$("#login").hidden) enter();
-        else if (owner(current)===pc) {
-          if (chats.get(current)?.open) call("chat.open",{limit:PAGE});
-          else select(null);
+        function show(data) {
+          dropChats(pc);
+          for (const c of data) {
+            c.id=full(pc,c.id);
+            chats.set(c.id,c);
+          }
+          if (!$("#login").hidden) enter();
+          else if (owner(current)===pc) {
+            if (chats.get(current)?.open) call("chat.open",{limit:PAGE});
+            else select(null);
+          }
+          else list();
         }
-        else list();
       } else if (m.id==="usage" || m.ev==="usage") {
         pc.usage=m.data;
         if (owner(current)===pc) {
@@ -1003,11 +1108,13 @@ function connect(pc) {
           continue;
         }
         $("#error").textContent=m.ok?"":m.error||T("Request failed");
-        if (m.ok) done(m.data);
-        else fail?.();
+        if (m.ok) done(m.data,m);
+        else fail?.(m);
         composer();
       }
     }
+    if (!batch[0]?.part) ws.send('{"ack":1}');
+    if (batch.some(m=>m.seq!==undefined) && pc.protocol===2) applied(pc,position);
   };
   ws.onclose=disconnected;
   function disconnected(e,immediate=false) {
@@ -1017,8 +1124,7 @@ function connect(pc) {
     pc.probe=null;
     pc.online=false;
     if (owner(current)===pc) loading=null;
-    if (pc.transfer) $("#error").textContent=T("Upload interrupted. Send the message again.");
-    pc.transfer=null;
+    if (pc.protocol!==2) pc.transfer?.fail();
     pc.catalog=null;
     pc.usage=null;
     pc.connecting=false;
@@ -1101,7 +1207,7 @@ $("#login").onsubmit=e=>{e.preventDefault();add($("#key").value.trim());};
 $("#logout").onclick=async ()=>{
   const records = [...computers.values()];
   computers.clear();
-  for (const pc of records) { clearTimeout(pc.retry); pc.ws?.close(); }
+  for (const pc of records) { clearPrivateData(pc); clearTimeout(pc.retry); pc.ws?.close(); }
   await Promise.allSettled(records.filter(pc=>pc.host || pc.offer).map(pc=>forget(pc.id)));
   for (const k of ["key","computers","desktopPalette"]) localStorage.removeItem(k);
   location.reload();
@@ -1121,7 +1227,14 @@ $("#stop").onclick=()=>call("chat.stop");
 $("#create").onclick=()=>newThread(current);
 function upload(pc,id,file,text,done) {
   const token=crypto.randomUUID();
-  const transfer=pc.transfer={id,offset:0};
+  const transfer=pc.transfer={id,offset:0,resume,fail};
+  function resume() {
+    call("upload.status",{token},offset=>{
+      if (!Number.isSafeInteger(offset) || offset<0 || offset>file.size || (offset!==file.size && offset%partBytes)) return fail();
+      transfer.offset=offset;
+      next();
+    },id,fail);
+  }
   function fail() {
     if (pc.transfer!==transfer) return;
     pc.transfer=null;
@@ -1137,10 +1250,11 @@ function upload(pc,id,file,text,done) {
       call("upload.send",{text,token},done,id);
       return;
     }
+    const socket=pc.ws;
     const reader=new FileReader();
-    reader.onerror=fail;
+    reader.onerror=()=>{if (pc.ws===socket) fail();};
     reader.onload=()=>{
-      if (pc.transfer!==transfer) return;
+      if (pc.transfer!==transfer || pc.ws!==socket || !pc.online) return;
       const data=reader.result.split(",")[1];
       call("upload.part",{name:file.name,token,size:file.size,offset,data},received=>{
         if (received!==Math.min(offset+partBytes,file.size)) return fail();
