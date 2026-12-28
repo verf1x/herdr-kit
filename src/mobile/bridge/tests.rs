@@ -70,3 +70,21 @@ fn only_announced_images_survive_until_the_next_snapshot() {
     files.collect("shop", dir.path(), &mut json!({"snapshot":{"items":[]}}));
     assert!(files.picture(&p).is_none());
 }
+#[test]
+fn reconnect_probe_does_not_consume_engine_credit() {
+    assert_eq!(
+        paired().probe(&json!({"id":4,"op":"ping"})),
+        Some(json!([{"id":4,"ok":true,"part":true}]))
+    );
+}
+#[test]
+fn image_links_support_spaces_but_never_leave_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("two words.png");
+    std::fs::write(&file, b"\x89PNG\r\n\x1a\n12345678").unwrap();
+    let mut files = Files::default();
+    let mut data = json!({"item":{"kind":"text","id":"a","text":"![ok](two%20words.png) ![bad](../two%20words.png)"}});
+    files.collect("shop", dir.path(), &mut data);
+    assert_eq!(rows(&data["item"]["mobilePictures"]).len(), 1);
+    assert_eq!(data["item"]["mobilePictures"][0]["link"], "two%20words.png");
+}

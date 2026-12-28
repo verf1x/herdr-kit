@@ -46,6 +46,29 @@ fn decode(data: &Value, limit: usize) -> Option<Vec<u8>> {
     (bytes.len() <= limit).then_some(bytes)
 }
 
+fn local_link(link: &str) -> Option<String> {
+    let mut input = link.bytes();
+    let mut decoded = Vec::new();
+    while let Some(c) = input.next() {
+        decoded.push(if c == 37 {
+            let pair = [input.next()?, input.next()?];
+            u8::from_str_radix(std::str::from_utf8(&pair).ok()?, 16).ok()?
+        } else {
+            c
+        });
+    }
+    let raw = String::from_utf8(decoded).ok()?;
+    let path = raw
+        .strip_prefix("file://")
+        .filter(|p| p.starts_with('/'))
+        .unwrap_or(&raw);
+    #[cfg(windows)]
+    let path = path
+        .strip_prefix('/')
+        .filter(|p| p.as_bytes().get(1) == Some(&b':'))
+        .unwrap_or(path);
+    Some(path.to_owned())
+}
 impl Files {
     pub(super) fn drop_chat(&mut self, chat: &str) {
         self.refs.remove(chat);
@@ -193,7 +216,15 @@ impl Files {
             let prior = gallery.rows.remove(&id).unwrap_or_default();
             let mut list = Vec::<Picture>::new();
             let mut hints = vec![];
-            let mut add = |s: &str, link: bool| {
+            let mut add = |raw: &str, link: bool| {
+                let decoded;
+                let s = if link {
+                    let Some(local) = local_link(raw) else { return };
+                    decoded = local;
+                    &decoded[..]
+                } else {
+                    raw
+                };
                 if s.len() > 4096
                     || s.starts_with(['/', '\\'])
                         && s.chars().nth(1).is_some_and(|c| matches!(c, '/' | '\\'))
@@ -228,7 +259,7 @@ impl Files {
                     .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
                 let mut hint = json!({"name":path.file_name().unwrap_or_default().to_string_lossy(),"key":key});
                 if link {
-                    hint["link"] = s.into()
+                    hint["link"] = raw.into()
                 }
                 hints.push(hint);
                 list.push(Picture {

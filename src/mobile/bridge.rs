@@ -108,6 +108,9 @@ impl Bridge {
         }
         m["data"] = data_value;
     }
+    fn probe(&self, v: &Value) -> Option<Value> {
+        (self.ready && v["op"] == "ping").then(|| json!([{"id":v["id"],"ok":true,"part":true}]))
+    }
     fn request(&self, input: &Value) -> Option<Value> {
         let id = input["id"]
             .as_u64()
@@ -352,6 +355,7 @@ pub(super) async fn conversation(
                 let input:Value=serde_json::from_str(&raw)?;
                 if input["ack"]==1 {socket.send(Message::text(r#"{"ack":1}"#)).await?;continue}
                 let id=input["id"].as_u64().filter(|v|(1..=9007199254740991).contains(v)).context("invalid id")?;
+                if let Some(reply)=b.probe(&input){outgoing.send(reply.to_string()).await?;continue}
                 let op=input["op"].as_str().unwrap_or_default();
                 let chat=input["chat"].as_str().unwrap_or_default();
                 if matches!(op,"upload.part"|"picture.part") {
