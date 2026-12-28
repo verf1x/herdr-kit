@@ -1,5 +1,5 @@
 //! One bounded, ordered v2 stream per SSH connection. Only approved sessions
-//! own a bridge. Dropping the stream tears down every bridge with it.
+//! own a bridge. A disconnected bridge may keep recording engine events briefly.
 use super::{
     secure::{Identity, Keys, route},
     *,
@@ -8,22 +8,15 @@ use std::{collections::HashMap, future::poll_fn, task::Poll};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     sync::mpsc,
-    task::JoinHandle,
     time::{Instant, interval, timeout},
 };
 
 const LIMIT: usize = 16 * 1024 * 1024;
 
 struct Bridge {
-    input: mpsc::Sender<String>,
+    // Signal disconnect before the request channel can yield buffered commands.
     output: mpsc::Receiver<String>,
-    task: JoinHandle<Result<()>>,
-}
-
-impl Drop for Bridge {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    input: mpsc::Sender<String>,
 }
 
 struct Phone {
@@ -47,17 +40,14 @@ impl Phone {
         let (input, rx) = mpsc::channel(4);
         let (tx, output) = mpsc::channel(2);
         let name = s["name"].as_str().unwrap_or("Herdr Kit").to_owned();
-        let task = tokio::spawn(bridge::conversation(
+        tokio::spawn(bridge::conversation(
             name,
             self.request["id"].as_str().context("device")?.to_owned(),
+            s["generation"].clone(),
             rx,
             tx,
         ));
-        self.bridge = Some(Bridge {
-            input,
-            output,
-            task,
-        });
+        self.bridge = Some(Bridge { input, output });
         self.keys
             .as_mut()
             .context("keys")?

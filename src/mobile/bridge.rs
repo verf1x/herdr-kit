@@ -302,6 +302,7 @@ impl Bridge {
 pub(super) async fn conversation(
     name: String,
     device: String,
+    generation: Value,
     mut incoming: Receiver<String>,
     outgoing: Sender<String>,
 ) -> Result<()> {
@@ -335,112 +336,180 @@ pub(super) async fn conversation(
     let mut poll = tokio::time::interval(Duration::from_secs(3));
     let deadline = tokio::time::sleep(Duration::from_secs(10));
     tokio::pin!(deadline);
-    loop {
-        if group
-            .until
-            .is_some_and(|t| t <= tokio::time::Instant::now())
-        {
-            let mut batch = std::mem::take(&mut group);
-            for m in &mut batch.messages {
-                journal.complete(m)?;
-                b.update(m);
-                b.annotate(&mut files, m, &name);
-            }
-            journal.record(&mut batch.messages)?;
-            outgoing
-                .send(serde_json::to_string(&batch.messages)?)
-                .await?;
-            // One phone frame returns one credit. Return the rest locally.
-            for _ in 1..batch.frames {
-                socket.send(Message::text(r#"{"ack":1}"#)).await?;
-            }
-        }
-        tokio::select! {
-            _=tokio::time::sleep_until(group.until.unwrap_or_else(tokio::time::Instant::now)),if group.until.is_some()=>continue,
-            _=&mut deadline,if !b.ready=>anyhow::bail!("engine timeout"),
-            _=poll.tick(),if b.ready=>{
-                let next=tokio::task::spawn_blocking(palette).await?;
-                if theme!=next {
-                    theme=next;
-                    outgoing.send(json!([{"ev":"desktop.theme","data":theme}]).to_string()).await?;
+    let mut unacked = 0usize;
+    let active = async {
+        loop {
+            if group
+                .until
+                .is_some_and(|t| t <= tokio::time::Instant::now())
+            {
+                let mut batch = std::mem::take(&mut group);
+                for m in &mut batch.messages {
+                    journal.complete(m)?;
+                    b.update(m);
+                    b.annotate(&mut files, m, &name);
+                }
+                journal.record(&mut batch.messages)?;
+                unacked += batch.frames;
+                outgoing
+                    .send(serde_json::to_string(&batch.messages)?)
+                    .await?;
+                // One phone frame returns one credit. Return the rest locally.
+                for _ in 1..batch.frames {
+                    unacked -= 1;
+                    socket.send(Message::text(r#"{"ack":1}"#)).await?;
                 }
             }
+            tokio::select! {
+                _=tokio::time::sleep_until(group.until.unwrap_or_else(tokio::time::Instant::now)),if group.until.is_some()=>continue,
+                _=&mut deadline,if !b.ready=>anyhow::bail!("engine timeout"),
+                _=poll.tick(),if b.ready=>{
+                    let next=tokio::task::spawn_blocking(palette).await?;
+                    if theme!=next {
+                        theme=next;
+                        outgoing.send(json!([{"ev":"desktop.theme","data":theme}]).to_string()).await?;
+                    }
+                }
+                msg=socket.next()=>{
+                    let Some(msg)=msg else{break};
+                    let msg=msg?;
+                    if msg.is_close(){break}
+                    if !msg.is_text(){continue}
+                    let batch:Vec<Value>=serde_json::from_str(msg.to_text()?)?;
+                    let now=tokio::time::Instant::now();
+                    if group.add(batch,now){group.until=Some(now)}
+                }
+                _=outgoing.closed()=>break,
+                raw=next_request(&mut incoming,&mut queue)=>{
+                    if outgoing.is_closed(){break}
+                    let Some(input)=raw? else{break};
+                    ensure!(b.ready,"uninitialized session");
+                    if input["op"]=="sync.ack" {journal.ack(input["position"].as_u64().context("position")?)?;continue}
+                    if input["ack"]==1 {unacked=unacked.saturating_sub(1);socket.send(Message::text(r#"{"ack":1}"#)).await?;continue}
+                    let id=input["id"].as_u64().filter(|v|(1..=9007199254740991).contains(v)).context("invalid id")?;
+                    if let Some(reply)=b.probe(&input){outgoing.send(reply.to_string()).await?;continue}
+                    let op=input["op"].as_str().unwrap_or_default();
+                    let chat=input["chat"].as_str().unwrap_or_default();
+                    if op=="sync" {
+                        let snapshot=Value::Array(b.chats.values().cloned().collect());
+                        let data=journal.sync(input["stream"].as_str().unwrap_or_default(),input["after"].as_u64().unwrap_or_default(),&snapshot)?;
+                        outgoing.send(json!([{"id":id,"ok":true,"part":true,"data":data}]).to_string()).await?;
+                        continue
+                    }
+                    let marked=matches!(op,"chat.send"|"upload.send"|"chat.answer") && input.get("command").is_some();
+                    let command=input["command"].as_str().unwrap_or_default();
+                    if op=="command.status" || marked {
+                        let status=journal.status(chat,command)?;
+                        if op=="command.status" {
+                            if status=="unknown" && journal.valid(command) && b.chats.contains_key(chat) {
+                                socket.send(Message::text(journal.probe(&input).to_string())).await?;
+                            }else{
+                                outgoing.send(json!([{"id":id,"ok":true,"part":true,"data":status}]).to_string()).await?;
+                            }
+                            continue
+                        }
+                        if status!="missing" || !journal.claim(chat,command)? {
+                            let status=journal.status(chat,command)?;
+                            outgoing.send(json!([{"id":id,"ok":status=="accepted","part":true,"status":status}]).to_string()).await?;
+                            continue
+                        }
+                    }
+                    if matches!(op,"upload.status"|"upload.part"|"picture.part") {
+                        let result=if !b.chats.contains_key(chat){None}
+                            else if op=="picture.part"{files.picture(&input)}
+                            else if op=="upload.status"{files.offset(&input).map(Value::from)}
+                            else {files.part(&input).map(Value::from)};
+                        outgoing.send(json!([{"id":id,"ok":result.is_some(),"part":true,"data":result}]).to_string()).await?;
+                        continue
+                    }
+                    let call=b.request(&input).and_then(|mut call|{
+                        if call["op"]=="chat.send" && (op=="upload.send" || !input["upload"].is_null()){
+                            call["files"]=json!([files.save(&input)?]);
+                        }
+                        Some(call)
+                    });
+                    let Some(mut call)=call else{
+                        if marked {
+                            let mut reply=json!({"ok":false,"part":true});
+                            journal.tag(&input,&mut reply,false);
+                            journal.complete(&mut reply)?;
+                            outgoing.send(json!([reply]).to_string()).await?;
+                            continue
+                        }
+                        outgoing.send(json!([{"id":id,"ok":false}]).to_string()).await?;
+                        continue
+                    };
+                    if marked {journal.tag(&input,&mut call,false)}
+                    if op=="unsub"{files.drop_chat(chat)}
+                    if op=="chat.open" && !subscribed{
+                        subscribed=true;
+                        for (id,topic) in [("models","catalog"),("usage","usage")]{
+                            socket.send(Message::text(json!({"id":id,"op":"sub","topic":topic}).to_string())).await?;
+                        }
+                    }
+                    socket.send(Message::text(call.to_string())).await?;
+                }
+            }
+        }
+        Ok::<(),anyhow::Error>(())
+    }.await;
+    if !outgoing.is_closed() || !journal.current()? {
+        return active;
+    }
+    drop((incoming, queue, b, files));
+    group.frames += unacked;
+    let allowed = || {
+        super::read("mobile.json").is_ok_and(|s| {
+            s["enabled"] == true
+                && s["generation"] == generation
+                && rows(&s["devices"]).iter().any(|d| d["id"] == device)
+        })
+    };
+    if let Ok(result) = tokio::time::timeout(
+        OFFLINE_GRACE,
+        capture(&mut socket, &mut journal, group, allowed),
+    )
+    .await
+    {
+        result?;
+    }
+    Ok(())
+}
+
+const OFFLINE_GRACE: Duration = Duration::from_secs(120);
+static OFFLINE_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(24);
+
+// Once the phone goes away the only messages back to the engine are credits.
+async fn capture<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    socket: &mut tokio_tungstenite::WebSocketStream<S>,
+    journal: &mut Journal,
+    mut batch: Batch,
+    allowed: impl Fn() -> bool,
+) -> Result<()> {
+    let Ok(_slot) = OFFLINE_SLOTS.try_acquire() else {
+        return Ok(());
+    };
+    let mut poll = tokio::time::interval(Duration::from_millis(250));
+    let mut bridge = Bridge::default();
+    while allowed() && journal.current()? {
+        for m in &mut batch.messages {
+            journal.complete(m)?;
+            bridge.update(m);
+        }
+        journal.record(&mut batch.messages)?;
+        for _ in 0..batch.frames {
+            socket.send(Message::text(r#"{"ack":1}"#)).await?;
+        }
+        batch = Batch::default();
+        tokio::select! {
+            _=poll.tick()=>continue,
             msg=socket.next()=>{
                 let Some(msg)=msg else{break};
                 let msg=msg?;
                 if msg.is_close(){break}
                 if !msg.is_text(){continue}
-                let batch:Vec<Value>=serde_json::from_str(msg.to_text()?)?;
-                let now=tokio::time::Instant::now();
-                if group.add(batch,now){group.until=Some(now)}
-            }
-            raw=next_request(&mut incoming,&mut queue)=>{
-                let Some(input)=raw? else{break};
-                ensure!(b.ready,"uninitialized session");
-                if input["op"]=="sync.ack" {journal.ack(input["position"].as_u64().context("position")?)?;continue}
-                if input["ack"]==1 {socket.send(Message::text(r#"{"ack":1}"#)).await?;continue}
-                let id=input["id"].as_u64().filter(|v|(1..=9007199254740991).contains(v)).context("invalid id")?;
-                if let Some(reply)=b.probe(&input){outgoing.send(reply.to_string()).await?;continue}
-                let op=input["op"].as_str().unwrap_or_default();
-                let chat=input["chat"].as_str().unwrap_or_default();
-                if op=="sync" {
-                    let snapshot=Value::Array(b.chats.values().cloned().collect());
-                    let data=journal.sync(input["stream"].as_str().unwrap_or_default(),input["after"].as_u64().unwrap_or_default(),&snapshot)?;
-                    outgoing.send(json!([{"id":id,"ok":true,"part":true,"data":data}]).to_string()).await?;
-                    continue
-                }
-                let marked=matches!(op,"chat.send"|"upload.send"|"chat.answer") && input.get("command").is_some();
-                let command=input["command"].as_str().unwrap_or_default();
-                if op=="command.status" || marked {
-                    let status=journal.status(chat,command)?;
-                    if op=="command.status" {
-                        if status=="unknown" && journal.valid(command) && b.chats.contains_key(chat) {
-                            socket.send(Message::text(journal.probe(&input).to_string())).await?;
-                        }else{
-                            outgoing.send(json!([{"id":id,"ok":true,"part":true,"data":status}]).to_string()).await?;
-                        }
-                        continue
-                    }
-                    if status!="missing" || !journal.claim(chat,command)? {
-                        let status=journal.status(chat,command)?;
-                        outgoing.send(json!([{"id":id,"ok":status=="accepted","part":true,"status":status}]).to_string()).await?;
-                        continue
-                    }
-                }
-                if matches!(op,"upload.status"|"upload.part"|"picture.part") {
-                    let result=if !b.chats.contains_key(chat){None}
-                        else if op=="picture.part"{files.picture(&input)}
-                        else if op=="upload.status"{files.offset(&input).map(Value::from)}
-                        else {files.part(&input).map(Value::from)};
-                    outgoing.send(json!([{"id":id,"ok":result.is_some(),"part":true,"data":result}]).to_string()).await?;
-                    continue
-                }
-                let call=b.request(&input).and_then(|mut call|{
-                    if call["op"]=="chat.send" && (op=="upload.send" || !input["upload"].is_null()){
-                        call["files"]=json!([files.save(&input)?]);
-                    }
-                    Some(call)
-                });
-                let Some(mut call)=call else{
-                    if marked {
-                        let mut reply=json!({"ok":false,"part":true});
-                        journal.tag(&input,&mut reply,false);
-                        journal.complete(&mut reply)?;
-                        outgoing.send(json!([reply]).to_string()).await?;
-                        continue
-                    }
-                    outgoing.send(json!([{"id":id,"ok":false}]).to_string()).await?;
-                    continue
-                };
-                if marked {journal.tag(&input,&mut call,false)}
-                if op=="unsub"{files.drop_chat(chat)}
-                if op=="chat.open" && !subscribed{
-                    subscribed=true;
-                    for (id,topic) in [("models","catalog"),("usage","usage")]{
-                        socket.send(Message::text(json!({"id":id,"op":"sub","topic":topic}).to_string())).await?;
-                    }
-                }
-                socket.send(Message::text(call.to_string())).await?;
+                batch.messages=serde_json::from_str(msg.to_text()?)?;
+                batch.frames=1;
             }
         }
     }

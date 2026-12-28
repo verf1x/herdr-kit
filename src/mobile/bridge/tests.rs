@@ -271,3 +271,41 @@ fn journal_is_private() -> Result<()> {
     assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o600);
     Ok(())
 }
+
+#[tokio::test]
+async fn offline_subscription_yields_to_the_reconnecting_tab() -> Result<()> {
+    use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::Role};
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("journal");
+    let mut db = Journal::open(&path, "phone")?;
+    db.sync("tab", 0, &Value::Null)?;
+    let (a, b) = tokio::io::duplex(8192);
+    let mut engine = WebSocketStream::from_raw_socket(a, Role::Server, None).await;
+    let mut socket = WebSocketStream::from_raw_socket(b, Role::Client, None).await;
+    let task =
+        tokio::spawn(async move { capture(&mut socket, &mut db, Batch::default(), || true).await });
+    let event = json!({"ev":"chat:shop","data":{"n":1}});
+    engine
+        .send(Message::text(json!([event]).to_string()))
+        .await?;
+    let ack = tokio::time::timeout(Duration::from_secs(2), engine.next())
+        .await?
+        .context("closed")??;
+    assert_eq!(ack.to_text()?, r#"{"ack":1}"#);
+    let mut next = Journal::open(&path, "phone")?;
+    let reply = next.sync("tab", 0, &Value::Null)?;
+    assert_eq!(reply["events"][0]["data"], event["data"]);
+    tokio::time::timeout(Duration::from_secs(2), task).await???;
+    assert_eq!(next.sync("tab", 1, &Value::Null)?["events"], json!([]));
+    Ok(())
+}
+
+#[test]
+fn shared_phone_requests_match_engine_calls() {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../mobile/protocol-examples.json")).unwrap();
+    for c in cases.as_array().unwrap() {
+        let b = paired();
+        assert_eq!(b.request(&c["send"]).unwrap(), c["engine"]);
+    }
+}

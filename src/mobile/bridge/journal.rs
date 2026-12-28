@@ -42,6 +42,7 @@ pub(super) struct Journal {
     clock: fn() -> u64,
     device: String,
     stream: Option<String>,
+    owner: String,
 }
 impl Journal {
     pub fn open(path: &Path, device: &str) -> Result<Self> {
@@ -54,6 +55,7 @@ impl Journal {
  CREATE TABLE IF NOT EXISTS watermark (id INTEGER PRIMARY KEY, expired INTEGER);
  INSERT OR IGNORE INTO watermark VALUES(1,0);
  CREATE TABLE IF NOT EXISTS streams(device TEXT, stream TEXT, head INTEGER, applied INTEGER, PRIMARY KEY(device,stream));
+ CREATE TABLE IF NOT EXISTS owners(device TEXT, stream TEXT, owner TEXT, PRIMARY KEY(device,stream));
  CREATE TABLE IF NOT EXISTS events(offset INTEGER PRIMARY KEY, device TEXT, stream TEXT, seq INTEGER, time INTEGER, body TEXT, UNIQUE(device,stream,seq));
  CREATE INDEX IF NOT EXISTS age ON events(time);
  CREATE TABLE IF NOT EXISTS commands(device TEXT, command TEXT, chat TEXT, status TEXT, expires INTEGER, PRIMARY KEY(device, command));
@@ -72,6 +74,7 @@ impl Journal {
             db,
             clock,
             stream: None,
+            owner: uuid::Uuid::new_v4().to_string(),
             device: device.into(),
         })
     }
@@ -167,6 +170,10 @@ impl Journal {
             "INSERT OR IGNORE INTO streams VALUES(?,?,0,0)",
             params![self.device, stream],
         )?;
+        tx.execute(
+            "INSERT OR REPLACE INTO owners VALUES(?,?,?)",
+            params![self.device, stream, self.owner],
+        )?;
         let head: u64 = tx.query_row(
             "SELECT head FROM streams WHERE device=? AND stream=?",
             params![self.device, stream],
@@ -205,6 +212,14 @@ impl Journal {
         }
         Ok(())
     }
+    pub fn current(&self) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM owners WHERE device=? AND stream=? AND owner=?)",
+            params![self.device, self.stream, self.owner],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn record(&mut self, batch: &mut [Value]) -> Result<()> {
         let Some(stream) = &self.stream else {
             return Ok(());
@@ -216,10 +231,8 @@ impl Journal {
             .db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut head: u64 = tx.query_row(
-            "SELECT head FROM streams WHERE device=? AND stream=?",
-            params![self.device, stream],
-            |r| r.get(0),
-        )?;
+            "SELECT head FROM streams JOIN owners USING(device,stream) WHERE device=? AND stream=? AND owner=?",
+ params![self.device,stream,self.owner],|r|r.get(0))?;
         // Byte offsets across streams bound the journal without summing every row per write.
         let mut offset:i64=tx.query_row("SELECT coalesce((SELECT offset + length(CAST(body AS BLOB)) + 1 FROM events ORDER BY offset DESC LIMIT 1),0)",[],|r|r.get(0))?;
         let time = (self.clock)();

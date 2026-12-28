@@ -127,9 +127,9 @@ The thread stays visible while reconnecting. You can edit the draft. The status 
 
 ## If a connection drops during a send
 
-With protocol 2, the phone checks whether the computer accepted the message, attachment or answer before retrying. If the computer cannot tell, the phone blocks another send. Check the thread on the computer before starting the same work again. The tab keeps pending receipt IDs in `sessionStorage`, without message text or files. Reloading can recover the status but cannot resend lost contents.
+With protocol 2, the phone checks whether the computer accepted the message, attachment or answer before retrying. If the computer cannot tell, the phone blocks another send. Check the thread on the computer before starting the same work again. The phone saves the command ID, thread ID and operation type in `localStorage`. You can check the result after closing and reopening the tab. These records cannot restore message text or files.
 
-Keep the tab open to resume an interrupted upload. The computer keeps one unfinished upload per device and clears transfers idle for 24 hours when a connection opens. Starting another upload can replace the first.
+Keep the tab open to resume an interrupted upload. The computer keeps one unfinished upload per device and clears transfers idle for 24 hours on the next connection or upload request. Starting another upload can replace the first.
 
 ### How recovery works
 
@@ -138,4 +138,4 @@ The computer advertises `protocol: 2` in the welcome list. A client without that
 - The desktop gateway writes to `mobile.sqlite3` in the Kit state directory using SQLite WAL. Protect this directory like the chats themselves. The database contains chat updates and file chunks. Keep it in place across upgrades and rollbacks.
 - Each paired device has its own command IDs. An ID starts with the creation time in milliseconds followed by a hyphen and a random UUID. The gateway claims it before dispatch. It checks an uncertain result with the engine through `chat.sent`. A missing engine mark cannot prove that a command never started. Claims expire 30 days after creation. Expired IDs and dates over a day ahead of the computer clock cannot start work.
 - Each tab sends `sync` with its stream ID and last applied position, then confirms progress with `sync.ack`. The journal covers events from active subscriptions. It retains up to seven days and 32 MiB of event payloads across all streams. The gateway groups text updates for 24 ms and flushes on completion. Stop and approval requests can pass queued file chunks and history reads.
-- Replay starts immediately after the requested position. A missing event, a position ahead of the journal or more than 4 MiB to replay triggers an open-thread snapshot at the current position. New events follow that position. The welcome list and a fresh `chat.open` cover changes made while disconnected. Picture handles are valid only on the connection that issued them.
+- Replay starts immediately after the requested position. A missing event, a position ahead of the journal or more than 4 MiB to replay triggers an open-thread snapshot at the current position. New events follow that position. After a disconnect, the gateway keeps recording active subscriptions for up to two minutes for at most 24 disconnected sessions. Recording ends sooner if the tab syncs again, the owner revokes access or the gateway shuts down. The welcome list and a fresh `chat.open` cover any remaining changes. Picture handles are valid only on the connection that issued them.
