@@ -1,3 +1,4 @@
+import { receiptAction } from "./sync-state.js";
 import { PhoneSocket, forget, pairingCode } from "./pair.js";
 import { camera, invitation } from "./scanner.js";
 import { advance, timeline, prepend } from "./timeline.js";
@@ -156,8 +157,104 @@ const openChats = () => [...chats.values()].filter(c=>c.open && owner(c.id)?.onl
 function call(op,fields={},done=()=>{},id=current,fail) {
   const pc = owner(id);
   if (!pc?.online || pc.ws.readyState !== 1) return;
+  if (pc.protocol===2 && ["chat.send","upload.send","chat.answer"].includes(op) && !fields.command) {
+    pc.commands??=new Map();
+    if ([...pc.commands.values()].some(c=>c.id===id && c.op===op)) return;
+    const command=Date.now()+"-"+crypto.randomUUID();
+    const entry={id,op,fields:{...fields,command},done,fail};
+    pc.commands.set(command,entry);
+    try {
+      localStorage.setItem("receipt:"+pc.id+":"+command,JSON.stringify({id,op,command}));
+    } catch {
+      pc.commands.delete(command);
+      $("#error").textContent=T("Allow storage in your browser and try again.");
+      return;
+    }
+    return dispatch(pc,entry);
+  }
   pending.set(++seq,{op,done,pc,id,fail});
   pc.ws.send(JSON.stringify({id:seq,op,chat:local(id),...fields}));
+}
+// Use a key per command so two tabs never overwrite each other's receipts.
+function restoreCommands(pc) {
+  pc.commands??=new Map();
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith("receipt:"+pc.id+":")) continue;
+    try {
+      const {id,op,command}=JSON.parse(localStorage.getItem(key));
+      if (owner(id)===pc && !pc.commands.has(command)) {
+        pc.commands.set(command,{id,op,fields:{command},restored:true,done:()=>{}});
+      }
+    } catch {}
+  }
+}
+function settle(pc,entry,status) {
+  if (status!=="accepted" && status!=="error") {
+    entry.unknown=true;
+    composer();
+    return;
+  }
+  pc.commands.delete(entry.fields.command);
+  localStorage.removeItem("receipt:"+pc.id+":"+entry.fields.command);
+  if (status==="accepted") entry.done();
+  else {
+    $("#error").textContent=T("Request failed");
+    entry.fail?.();
+  }
+  composer();
+}
+function dispatch(pc,entry) {
+  call(entry.op,entry.fields,(_,m)=>settle(pc,entry,m.status),entry.id,m=>settle(pc,entry,m.status));
+}
+function reconcile(pc,entry) {
+  call("command.status",{command:entry.fields.command},status=>{
+    const action=receiptAction(status,entry);
+    if (action==="retry") dispatch(pc,entry);
+    else settle(pc,entry,action);
+  },entry.id,()=>settle(pc,entry,"unknown"));
+}
+function applied(pc,position) {
+  pc.received=position;
+  if (pc.awaiting && pc.awaiting===current && !ready) return;
+  pc.awaiting=null;
+  pc.position=position;
+  pc.ws.send(JSON.stringify({op:"sync.ack",position}));
+}
+function resume(pc,initial,show) {
+  pc.stream??=crypto.randomUUID();
+  const after=pc.position||0;
+  pc.received=after;
+  pc.awaiting=null;
+  call("sync",{stream:pc.stream,after},data=>{
+    let last=after;
+    if (!Number.isSafeInteger(data.position) || data.position<0) return pc.ws.close();
+    if (!data.snapshot) {
+      // Apply replay to the stale view before the authoritative list and chat snapshot.
+      for (const event of data.events) {
+        if (event.seq!==++last) return pc.ws.close();
+        if (event.ev==="chats" && event.data.one) {
+          const id=full(pc,event.data.one.id);
+          chats.set(id,{...event.data.one,id});
+        }
+        if (owner(current)===pc && loaded && event.ev==="chat:"+local(current)) {
+          const data=event.data;
+          if (data.snapshot) items=new Map(data.snapshot.items.map(i=>[i.id,i]));
+          if (data.item) items.set(data.item.id,data.item);
+        }
+        if (event.ev==="usage") pc.usage=event.data;
+        if (event.ev==="mobile.models") pc.catalog=event.data;
+      }
+      if (last!==data.position) return pc.ws.close();
+    }
+    if (owner(current)===pc) {
+      pc.awaiting=current;
+      if (loaded && data.events.length) refresh(false);
+    }
+    show(data.snapshot||initial);
+    applied(pc,data.position);
+    for (const entry of pc.commands?.values()||[]) reconcile(pc,entry);
+    pc.transfer?.resume();
+  },full(pc,""),()=>pc.ws.close());
 }
 function button(text,action,symbol,cls="") {
   const b = el("button",text,cls);
@@ -664,13 +761,23 @@ function composer() {
   const field = $("textarea");
   const file=attachments.get(current);
   const transfer=owner(current)?.transfer;
-  field.readOnly=!!current && (transfer?.id===current || [...pending.values()].some(p=>p.id===current && ["chat.send","upload.send"].includes(p.op)));
+  const blocked=[...(owner(current)?.commands?.values()||[])].find(c=>c.id===current);
+  if (blocked?.unknown) {
+    const check=button(T("Check delivery"),()=>reconcile(owner(current),blocked));
+    check.type="button";
+    $("#error").replaceChildren(T("Delivery uncertain. Check the conversation.")," ",check);
+  }
+  field.readOnly=!!current && (!!blocked || transfer?.id===current || [...pending.values()].some(p=>p.id===current && ["chat.send","upload.send"].includes(p.op)));
   $("#file").replaceChildren();
   if (file) {
     const progress=transfer?.id===current ? " · "+Math.floor(100*transfer.offset/file.size)+"%" : "";
-    const remove=button(file.name+progress,()=>{attachments.delete(current);composer();},"close");
+    const remove=button(file.name+progress,()=>{
+      if (transfer?.id===current) owner(current).transfer=null;
+      attachments.delete(current);
+      composer();
+    },"close");
     remove.type="button";
-    remove.disabled=field.readOnly;
+    remove.disabled=field.readOnly && transfer?.id!==current;
     $("#file").append(remove);
   }
   $("#attach").disabled=!ready || !loaded || field.readOnly;
@@ -693,9 +800,10 @@ function controls() {
   $("#create").disabled = !ready || !loaded;
   const c = chats.get(current);
   $("#title").textContent = c ? title(c) : "Herdr Kit";
-  $("#status").textContent = !ready ? T("No connection") : c ? [owner(current)?.name,c.agent,status(c)].join(" · ") : "";
+  $("#status").textContent = !ready ? (loaded ? T("Messages may be out of date") : T("No connection")) : c ? [owner(current)?.name,c.agent,status(c)].join(" · ") : "";
   $("#stop").hidden = !c || c.status === "idle";
-  $("textarea").disabled = !ready || !loaded;
+  $("#stop").disabled = $("#ask").inert = !ready || !loaded;
+  $("textarea").disabled = !loaded;
   for (const button of document.querySelectorAll("footer button")) button.disabled = !ready || !loaded;
   modelButton(c);
   metrics(c);
@@ -750,6 +858,13 @@ function ask(a) {
   }
 }
 function update(d) {
+  if (!ready) {
+    if (!d.snapshot) return;
+    remember();
+    loaded=false;
+    past=null;
+    ready=true;
+  }
   const place=d.snapshot && !loaded && places.get(current);
   if (d.snapshot) {
     const next=new Map(d.snapshot.items.map(i=>[i.id,i]));
@@ -875,6 +990,11 @@ function dropChats(pc) {
   for (const id of chats.keys()) if (id.startsWith(pc.id+":")) chats.delete(id);
 }
 function clearPrivateData(pc) {
+  pc.commands?.clear();
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith("receipt:"+pc.id+":")) localStorage.removeItem(key);
+  }
+  pc.transfer=null;
   dropChats(pc);
   for (const map of [drafts,attachments,places]) {
     for (const id of map.keys()) if (id.startsWith(pc.id+":")) map.delete(id);
@@ -905,12 +1025,26 @@ function connect(pc) {
   }
   const ws = pc.ws = managed ? new PhoneSocket(url,pc,wait) : new WebSocket(url);
   pc.connecting=true;
-  let timeout=setTimeout(()=>ws.close(),15000);
+  // A black-holed TCP connection can take minutes to emit close.
+  function expire() {
+    if (pc.ws!==ws || !computers.has(pc.id)) return;
+    ws.close();
+    disconnected({code:4010},true);
+  }
+  pc.check=()=>{
+    if (pc.probe) return;
+    if (ws.readyState!==1) return expire();
+    pc.probe=++seq;
+    timeout=setTimeout(expire,750);
+    ws.send(JSON.stringify({id:pc.probe,op:"ping"}));
+  };
+  let timeout=setTimeout(expire,15000);
   ws.onopen = () => {
+    if (pc.ws!==ws) return;
     if (!managed) return ws.send(pc.key);
     hide();
     clearTimeout(timeout);
-    timeout=setTimeout(()=>ws.close(),12000);
+    timeout=setTimeout(expire,12000);
     pc.saved=true;
     save();
   };
@@ -922,8 +1056,19 @@ function connect(pc) {
       syncTheme();
       return;
     }
-    if (!batch[0]?.part) ws.send('{"ack":1}');
+    // Old gateways echo the ID with ok:false. That also proves a round trip.
+    if (pc.probe && batch[0]?.id===pc.probe) {
+      clearTimeout(timeout);
+      pc.probe=null;
+      return;
+    }
+    let position=pc.received||0;
     for (const m of batch) {
+      if (m.seq!==undefined && pc.protocol===2) {
+        if (m.seq<=position) continue;
+        if (m.seq!==position+1) return ws.close();
+        position=m.seq;
+      }
       if (m.id===0 && m.ok) {
         clearTimeout(timeout);
         pc.online=true;
@@ -935,14 +1080,27 @@ function connect(pc) {
         save();
         $("#error").textContent="";
         $("#key").value="";
-        dropChats(pc);
-        for (const c of m.data) {
-          c.id=full(pc,c.id);
-          chats.set(c.id,c);
+        restoreCommands(pc);
+        pc.protocol=m.protocol;
+        if (pc.protocol===2) resume(pc,m.data,show);
+        else {
+          for (const entry of pc.commands?.values()||[]) entry.unknown=true;
+          pc.transfer?.fail();
+          show(m.data);
         }
-        if (!$("#login").hidden) enter();
-        else if (owner(current)===pc) select(chats.get(current)?.open?current:null);
-        else list();
+        function show(data) {
+          dropChats(pc);
+          for (const c of data) {
+            c.id=full(pc,c.id);
+            chats.set(c.id,c);
+          }
+          if (!$("#login").hidden) enter();
+          else if (owner(current)===pc) {
+            if (chats.get(current)?.open) call("chat.open",{limit:PAGE});
+            else select(null);
+          }
+          else list();
+        }
       } else if (m.id==="usage" || m.ev==="usage") {
         pc.usage=m.data;
         if (owner(current)===pc) {
@@ -972,18 +1130,23 @@ function connect(pc) {
           continue;
         }
         $("#error").textContent=m.ok?"":m.error||T("Request failed");
-        if (m.ok) done(m.data);
-        else fail?.();
+        if (m.ok) done(m.data,m);
+        else fail?.(m);
         composer();
       }
     }
+    if (!batch[0]?.part) ws.send('{"ack":1}');
+    if (pc.protocol===2 && (batch.some(m=>m.seq!==undefined) || (pc.awaiting && ready && owner(current)===pc))) applied(pc,position);
   };
-  ws.onclose=e=>{
+  ws.onclose=disconnected;
+  function disconnected(e,immediate=false) {
     clearTimeout(timeout);
     if (ws!==pc.ws || !computers.has(pc.id)) return;
+    pc.ws=null;
+    pc.probe=null;
     pc.online=false;
-    if (pc.transfer) $("#error").textContent=T("Upload interrupted. Send the message again.");
-    pc.transfer=null;
+    if (owner(current)===pc) loading=null;
+    if (pc.protocol!==2) pc.transfer?.fail();
     pc.catalog=null;
     pc.usage=null;
     pc.connecting=false;
@@ -991,7 +1154,7 @@ function connect(pc) {
       if (entry.op==="picture.part" || entry.op==="chat.history") entry.fail();
       pending.delete(n);
     }
-    if (owner(current)===pc) photos.clear();
+
     hide();
     if (!pc.saved || (managed && e.code===4003)) {
       const wasCurrent=owner(current)===pc;
@@ -1026,14 +1189,12 @@ function connect(pc) {
     }
     if (owner(current)===pc) {
       remember();
-      ready=loaded=false;
+      ready=false;
       if (sheet.open) sheet.close();
-      resetFeed();
-      ask(null);
-      $("article").replaceChildren(el("p",T("Open Herdr Kit on the computer and check the connection."),"empty"));
-      $("textarea").readOnly=false;
+      indicator();
       controls();
     } else { syncTheme();list(); }
+    if (immediate && !pc.failures) return connect(pc);
     pc.failures=(pc.failures || 0)+1;
     pc.retry=setTimeout(()=>connect(pc),Math.min(document.hidden ? 30000 : 10000,1000*2**Math.min(pc.failures,5)));
   };
@@ -1068,7 +1229,7 @@ $("#login").onsubmit=e=>{e.preventDefault();add($("#key").value.trim());};
 $("#logout").onclick=async ()=>{
   const records = [...computers.values()];
   computers.clear();
-  for (const pc of records) { clearTimeout(pc.retry); pc.ws?.close(); }
+  for (const pc of records) { clearPrivateData(pc); clearTimeout(pc.retry); pc.ws?.close(); }
   await Promise.allSettled(records.filter(pc=>pc.host || pc.offer).map(pc=>forget(pc.id)));
   for (const k of ["key","computers","desktopPalette"]) localStorage.removeItem(k);
   location.reload();
@@ -1088,7 +1249,14 @@ $("#stop").onclick=()=>call("chat.stop");
 $("#create").onclick=()=>newThread(current);
 function upload(pc,id,file,text,done) {
   const token=crypto.randomUUID();
-  const transfer=pc.transfer={id,offset:0};
+  const transfer=pc.transfer={id,offset:0,resume,fail};
+  function resume() {
+    call("upload.status",{token},offset=>{
+      if (!Number.isSafeInteger(offset) || offset<0 || offset>file.size || (offset!==file.size && offset%partBytes)) return fail();
+      transfer.offset=offset;
+      next();
+    },id,fail);
+  }
   function fail() {
     if (pc.transfer!==transfer) return;
     pc.transfer=null;
@@ -1104,10 +1272,11 @@ function upload(pc,id,file,text,done) {
       call("upload.send",{text,token},done,id);
       return;
     }
+    const socket=pc.ws;
     const reader=new FileReader();
-    reader.onerror=fail;
+    reader.onerror=()=>{if (pc.ws===socket) fail();};
     reader.onload=()=>{
-      if (pc.transfer!==transfer) return;
+      if (pc.transfer!==transfer || pc.ws!==socket || !pc.online) return;
       const data=reader.result.split(",")[1];
       call("upload.part",{name:file.name,token,size:file.size,offset,data},received=>{
         if (received!==Math.min(offset+partBytes,file.size)) return fail();
@@ -1151,7 +1320,13 @@ function scan(invite) {
 scan(initialInvite);
 window.addEventListener("hashchange",()=>scan(readInvite()));
 function reconnect() {
-  for (const pc of computers.values()) if (pc.saved && !pc.online && !pc.connecting) connect(pc);
+  for (const pc of computers.values()) {
+    if (!pc.saved || pc.connecting) continue;
+    if (!pc.online) connect(pc);
+    else pc.check();
+  }
 }
 window.addEventListener("online",reconnect);
+window.addEventListener("pageshow",e=>{ if (e.persisted) reconnect(); });
+navigator.connection?.addEventListener("change",reconnect);
 document.addEventListener("visibilitychange",()=>{ if (!document.hidden) reconnect(); });

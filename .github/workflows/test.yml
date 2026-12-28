@@ -49,6 +49,8 @@ jobs:
       - run: bun test tests/*.test.ts
       - run: cargo test --release --locked
       - run: cargo build --release --locked
+      - run: npm ci --ignore-scripts --prefix mobile
+      - run: HERDR_KIT_TEST_BINARY="$PWD/target/release/herdr-kitd" node --test mobile/gateway.test.js
       # Stand-in agents, no accounts and no model.
       - run: bun tests/threads.ts
       - run: bun tests/acp.ts

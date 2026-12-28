@@ -60,7 +60,7 @@ The sign-in page should now load on a phone even with the computer offline. If p
 
 ### 3. Connect the computer
 
-Install Herdr Kit, Node.js 22.18 or newer and OpenSSH on the computer. In WSL use the same distribution as the engine. Verify the server host key first. For an existing SSH alias with passwordless key authentication and forwarding to `127.0.0.1:18740`, click the phone in the sidebar, enter the alias, the exact HTTPS address and a computer name, then **Save and connect**. The desktop installer includes the connector.
+Install Herdr Kit and OpenSSH on the computer. In WSL use the same distribution as the engine. Verify the server host key first. For an existing SSH alias with passwordless key authentication and forwarding to `127.0.0.1:18740`, click the phone in the sidebar, enter the alias, the exact HTTPS address and a computer name, then **Save and connect**. The engine opens SSH itself. Existing approved phones keep their access. To roll back, turn access off, reinstall the previous desktop version, make Node.js 22.18 or newer available and turn access on. Keep mobile-key.pem and mobile.json in place.
 
 For a separate SSH key restricted to just the relay, create a key on the computer. Set up a dedicated unprivileged `kit-link` login on the VPS with key-only access and `socat` at `/usr/bin/socat`. Install only the public key in its `authorized_keys` with this prefix on the same line. The [OpenSSH restrictions](https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT) disable shell commands and arbitrary forwarding for the key.
 
@@ -81,7 +81,7 @@ Use this command on the computer for the restricted key. The SSH host must alrea
 ## Troubleshooting and updates
 
 - **Camera** – the page reads the code locally. Frames stay on the phone. The camera stops after a scan, on cancel or when the page is hidden. If it is unavailable, check browser permissions or enter the code manually. When upgrading from 0.14.0, change `camera=()` to `camera=(self)` in the site’s `Permissions-Policy` header and reload nginx.
-- **Offline** – check the computer, SSH key, relay and certificate. `herdr-kitd mobile status` omits the pairing code. If Node moved, turn access off and on with the new Node on your PATH.
+- **Offline** – check the computer, SSH key, relay and certificate. `herdr-kitd mobile status` omits the pairing code.
 - **New phone or browser** – generate a fresh invitation. The code in the URL fragment is cleared when the page loads. Avoid sharing the QR code, screenshots or the output of `mobile pair` or `mobile show`.
 - **Update** – update the desktop normally. On the VPS run `git pull --ff-only`, repeat the install commands from `npm ci` through `ln -sfn` for the new revision, skipping `useradd`. Update the unit and nginx configuration if changed, then `sudo systemctl restart herdr-kit-phone`. Reload the web app.
 - **Previous connector** – `node mobile/computer.js` and its persistent access key still work with the updated relay. Stop that process before switching to QR pairing. The desktop switch controls only the built-in connector. An old key grants full mobile access while its old connector runs. The relay can see that traffic.
@@ -118,3 +118,24 @@ Tap an action to read its command and output. The work heading shows elapsed tim
 **Match desktop** follows the selected computer's palette. The feed uses the first online computer with a palette. Before the first sync the phone uses its own appearance. Custom JSON themes supply their colors. Built-in themes without palette files use Graphite or Paper as a base.
 
 The sliders at the top right let you follow the phone instead or choose Graphite, Paper or Catppuccin Mocha. The choice stays on this device.
+
+## Returning to the app
+
+The PWA checks the connection to the computer when it becomes visible, returns from the browser cache or detects a network change. If the gateway does not respond within 750 ms, the PWA opens another socket without waiting for the old one to close. Older gateways also work because their error reply echoes the probe ID.
+
+The thread stays visible while reconnecting. You can edit the draft. The status warns you that messages may be out of date and sending stays disabled until the computer supplies a fresh snapshot. The page keeps this state in memory. Reloading or closing it can lose the draft. See the [measurements](mobile-baseline.md) and [standalone PWA build](https://github.com/verf1x/herdr-kit-mobile).
+
+## If a connection drops during a send
+
+With protocol 2, the phone checks whether the computer accepted the message, attachment or answer before retrying. If the computer cannot tell, the phone blocks another send. Check the thread on the computer before starting the same work again. The phone saves the command ID, thread ID and operation type in `localStorage`. You can check the result after closing and reopening the tab. These records cannot restore message text or files.
+
+Keep the tab open to resume an interrupted upload. The computer keeps one unfinished upload per device and clears transfers idle for 24 hours on the next connection or upload request. Starting another upload can replace the first.
+
+### How recovery works
+
+The computer advertises `protocol: 2` in the welcome list. A client without that field uses the previous request format. Both use the same encrypted relay connection. See the [JSON and Protobuf comparison](../mobile/bench/codec/README.md).
+
+- The desktop gateway writes to `mobile.sqlite3` in the Kit state directory using SQLite WAL. Protect this directory like the chats themselves. The database contains chat updates and file chunks. Keep it in place across upgrades and rollbacks.
+- Each paired device has its own command IDs. An ID starts with the creation time in milliseconds followed by a hyphen and a random UUID. The gateway claims it before dispatch. It checks an uncertain result with the engine through `chat.sent`. A missing engine mark cannot prove that a command never started. Claims expire 30 days after creation. Expired IDs and dates over a day ahead of the computer clock cannot start work.
+- Each tab sends `sync` with its stream ID and last applied position, then confirms progress with `sync.ack`. The journal covers events from active subscriptions. It retains up to seven days and 32 MiB of event payloads across all streams. The gateway groups text updates for 24 ms and flushes on completion. Stop and approval requests can pass queued file chunks and history reads.
+- Replay starts immediately after the requested position. A missing event, a position ahead of the journal or more than 4 MiB to replay triggers an open-thread snapshot at the current position. New events follow that position. After a disconnect, the gateway keeps recording active subscriptions for up to two minutes for at most 24 disconnected sessions. Recording ends sooner if the tab syncs again, the owner revokes access or the gateway shuts down. The welcome list and a fresh `chat.open` cover any remaining changes. Picture handles are valid only on the connection that issued them.
