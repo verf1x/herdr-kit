@@ -34,6 +34,7 @@ qrcode = { version = "0.14.1", default-features = false }
 regex = "1"
 resvg = { version = "0.47", default-features = false, features = ["text", "system-fonts", "raster-images"] }
 roxmltree = "0.21"
+rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 # The order stays: keys.json is a file people edit.
 serde_json = { version = "1", features = ["preserve_order"] }

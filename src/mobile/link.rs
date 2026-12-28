@@ -47,7 +47,12 @@ impl Phone {
         let (input, rx) = mpsc::channel(4);
         let (tx, output) = mpsc::channel(2);
         let name = s["name"].as_str().unwrap_or("Herdr Kit").to_owned();
-        let task = tokio::spawn(bridge::conversation(name, rx, tx));
+        let task = tokio::spawn(bridge::conversation(
+            name,
+            self.request["id"].as_str().context("device")?.to_owned(),
+            rx,
+            tx,
+        ));
         self.bridge = Some(Bridge {
             input,
             output,
