@@ -309,3 +309,30 @@ fn shared_phone_requests_match_engine_calls() {
         assert_eq!(b.request(&c["send"]).unwrap(), c["engine"]);
     }
 }
+#[test]
+fn first_thread_and_transfers_use_desktop_choices() {
+    let mut b = paired();
+    b.chats.clear();
+    b.update(&mut json!({"id":"projects","data":{"added":["shop"],"hidden":["site"]}}));
+    b.update(&mut json!({"id":"models","data":{"example":{"models":[{"id":"standard","efforts":["low"]}]}}}));
+    let mut call = json!({"op":"chat.new","id":9,"project":"shop","agent":"example","model":"standard","effort":"low","cwd":"site","session":"bad"});
+    let new = b.request(&call).unwrap();
+    assert_eq!(new["cwd"], "shop");
+    assert!(new.get("session").is_none());
+    call["project"] = "site".into();
+    assert!(b.request(&call).is_none());
+    call["project"] = "shop".into();
+    call["effort"] = "unknown".into();
+    assert!(b.request(&call).is_none());
+    let mut task = json!({"op":"chat.transfer","id":10,"chat":"shop","kind":"report","agent":"example","text":"go","worktree":true});
+    assert!(b.request(&task).is_none());
+    b.remember(&json!({"id":"shop","open":true}));
+    assert!(b.request(&task).unwrap().get("worktree").is_none());
+    task["kind"] = "handoff".into();
+    assert_eq!(b.request(&task).unwrap()["kind"], "handoff");
+    assert_eq!(
+        b.request(&json!({"op":"chat.open","id":11,"chat":"shop","limit":50}))
+            .unwrap()["limit"],
+        50
+    );
+}
