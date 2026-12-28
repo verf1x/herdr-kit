@@ -359,3 +359,26 @@ impl Files {
         Some(json!({"type":kind,"size":size,"data":BASE64.encode(&buf)}))
     }
 }
+#[cfg(test)]
+#[test]
+fn upload_survives_restart_but_is_consumed_once() {
+    let path = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let p = json!({"name":"file","chat":"shop","token":"a","size":PART+1,"data":BASE64.encode(&vec![1;PART]),"offset":0});
+    {
+        let mut f = Files::open(&path, "a").unwrap();
+        assert_eq!(f.part(&p), Some(PART));
+        assert_eq!(f.part(&p), Some(PART));
+    }
+    {
+        let mut f = Files::open(&path, "a").unwrap();
+        assert_eq!(Files::open(&path, "b").unwrap().offset(&p), Some(0));
+        assert_eq!(f.offset(&p), Some(PART));
+        let mut end = p.clone();
+        end["offset"] = PART.into();
+        end["data"] = "Ag==".into();
+        assert_eq!(f.part(&end), Some(PART + 1));
+        assert_eq!(f.finish(&p).unwrap().1[PART], 2);
+        assert!(f.finish(&p).is_none());
+    }
+    fs::remove_file(path).unwrap();
+}
