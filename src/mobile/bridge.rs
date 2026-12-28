@@ -359,7 +359,6 @@ pub(super) async fn conversation(
             _=tokio::time::sleep_until(group.until.unwrap_or_else(tokio::time::Instant::now)),if group.until.is_some()=>continue,
             _=&mut deadline,if !b.ready=>anyhow::bail!("engine timeout"),
             _=poll.tick(),if b.ready=>{
-                files.expire();
                 let next=tokio::task::spawn_blocking(palette).await?;
                 if theme!=next {
                     theme=next;

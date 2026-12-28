@@ -7,26 +7,26 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
     sync::LazyLock,
-    time::Instant,
 };
 use uuid::Uuid;
 const PART: usize = 1024 * 1024;
 const MAX: usize = 25 * PART;
 
-#[derive(Default)]
+const UPLOAD_LIFETIME_SECONDS: i64 = 24 * 60 * 60;
+
 pub(super) struct Files {
-    pending: Option<Upload>,
-    storage: Option<(rusqlite::Connection, String)>,
+    db: rusqlite::Connection,
+    device: String,
     refs: HashMap<String, Gallery>,
 }
-struct Upload {
-    chat: String,
-    token: String,
-    name: String,
-    size: usize,
-    data: Vec<u8>,
-    last: Instant,
+
+#[cfg(test)]
+impl Default for Files {
+    fn default() -> Self {
+        Self::new(rusqlite::Connection::open_in_memory().unwrap(), "phone").unwrap()
+    }
 }
+
 #[derive(Default)]
 struct Gallery {
     live: Vec<Value>,
@@ -100,48 +100,59 @@ fn local_link(link: &str) -> Option<String> {
 }
 impl Files {
     pub(super) fn open(path: &Path, device: &str) -> anyhow::Result<Self> {
-        let db = rusqlite::Connection::open(path)?;
+        Self::new(super::journal::database(path)?, device)
+    }
+    fn new(db: rusqlite::Connection, device: &str) -> anyhow::Result<Self> {
         db.pragma_update(None, "journal_mode", "WAL")?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS upload_parts (
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS upload_parts (
             device TEXT, chat TEXT, token TEXT, name TEXT, size INTEGER,
-            start INTEGER, bytes BLOB, saved INTEGER, PRIMARY KEY(device,start));
-            DELETE FROM upload_parts WHERE device IN
-            (SELECT device FROM upload_parts GROUP BY device HAVING MAX(saved)<=unixepoch()-86400);")?;
+            start INTEGER, bytes BLOB, saved INTEGER, PRIMARY KEY(device,start));",
+        )?;
+        Self::purge(&db, None)?;
         Ok(Self {
-            storage: Some((db, device.into())),
-            ..Default::default()
+            db,
+            device: device.into(),
+            refs: HashMap::new(),
         })
     }
 
-    pub(super) fn offset(&self, v: &Value) -> Option<usize> {
-        let (db, device) = self.storage.as_ref()?;
-        db.query_row(
-            "SELECT COALESCE(SUM(length(bytes)),0) FROM upload_parts
-            WHERE device=? AND chat=? AND token=? AND device IN
-            (SELECT device FROM upload_parts GROUP BY device HAVING MAX(saved)>unixepoch()-86400)",
-            [device.as_str(), v["chat"].as_str()?, v["token"].as_str()?],
-            |r| r.get(0),
+    fn purge(db: &rusqlite::Connection, device: Option<&str>) -> rusqlite::Result<usize> {
+        db.execute(
+            "DELETE FROM upload_parts WHERE device IN
+            (SELECT device FROM upload_parts WHERE ?1 IS NULL OR device=?1
+             GROUP BY device HAVING MAX(saved)<=unixepoch()-?2)",
+            rusqlite::params![device, UPLOAD_LIFETIME_SECONDS],
         )
-        .ok()
+    }
+
+    fn upload(&mut self) -> Option<(rusqlite::Transaction<'_>, &str)> {
+        let tx = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .ok()?;
+        Self::purge(&tx, Some(&self.device)).ok()?;
+        Some((tx, &self.device))
+    }
+
+    pub(super) fn offset(&mut self, v: &Value) -> Option<usize> {
+        let (tx, device) = self.upload()?;
+        let offset = tx
+            .query_row(
+                "SELECT COALESCE(SUM(length(bytes)),0) FROM upload_parts
+            WHERE device=? AND chat=? AND token=?",
+                [device, v["chat"].as_str()?, v["token"].as_str()?],
+                |r| r.get(0),
+            )
+            .ok()?;
+        tx.commit().ok()?;
+        Some(offset)
     }
 
     pub(super) fn drop_chat(&mut self, chat: &str) {
         self.refs.remove(chat);
-        if self.pending.as_ref().is_some_and(|p| p.chat == chat) {
-            self.pending = None
-        }
-    }
-    pub(super) fn expire(&mut self) {
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|p| p.last.elapsed().as_secs() >= 90)
-        {
-            self.pending = None
-        }
     }
     pub(super) fn part(&mut self, v: &Value) -> Option<usize> {
-        self.expire();
         let size = usize::try_from(v["size"].as_u64()?).ok()?;
         let offset = usize::try_from(v["offset"].as_u64()?).ok()?;
         let token = v["token"].as_str()?;
@@ -153,105 +164,74 @@ impl Files {
         if bytes.len() != PART.min(size - offset) {
             return None;
         }
-        if let Some((db, device)) = &mut self.storage {
-            let tx = db
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .ok()?;
-            let name = v["name"].as_str()?;
-            if name.encode_utf16().count() > 512 || !offset.is_multiple_of(PART) {
-                return None;
-            }
-            let current: usize = tx
-                .query_row(
-                    "SELECT COALESCE(SUM(length(bytes)),0) FROM upload_parts
+        let (tx, device) = self.upload()?;
+        let name = v["name"].as_str()?;
+        if name.encode_utf16().count() > 512 || !offset.is_multiple_of(PART) {
+            return None;
+        }
+        let current: usize = tx
+            .query_row(
+                "SELECT COALESCE(SUM(length(bytes)),0) FROM upload_parts
                 WHERE device=? AND chat=? AND token=? AND name=? AND size=?",
-                    rusqlite::params![&*device, chat, token, name, size],
+                rusqlite::params![device, chat, token, name, size],
+                |r| r.get(0),
+            )
+            .ok()?;
+        if offset < current {
+            let same: bool = tx
+                .query_row(
+                    "SELECT bytes=? FROM upload_parts WHERE device=? AND start=?",
+                    rusqlite::params![bytes, device, offset],
                     |r| r.get(0),
                 )
                 .ok()?;
-            if offset < current {
-                let same: bool = tx
-                    .query_row(
-                        "SELECT bytes=? FROM upload_parts WHERE device=? AND start=?",
-                        rusqlite::params![bytes, &*device, offset],
-                        |r| r.get(0),
-                    )
-                    .ok()?;
-                return same.then_some(offset + bytes.len());
-            }
-            if current != offset {
-                return None;
-            }
-            if offset == 0 {
-                tx.execute("DELETE FROM upload_parts WHERE device=?", [&*device])
-                    .ok()?;
-            }
-            tx.execute(
-                "INSERT INTO upload_parts VALUES(?,?,?,?,?,?,?,unixepoch())",
-                rusqlite::params![&*device, chat, token, name, size, offset, bytes],
-            )
-            .ok()?;
+            return same.then_some(offset + bytes.len());
+        }
+        if current != offset {
             tx.commit().ok()?;
-            return Some(offset + bytes.len());
+            return None;
         }
         if offset == 0 {
-            let name = v["name"].as_str()?;
-            if name.encode_utf16().count() > 512 {
-                return None;
-            }
-            self.pending = Some(Upload {
-                chat: chat.into(),
-                token: token.into(),
-                name: name.into(),
-                size,
-                data: Vec::new(),
-                last: Instant::now(),
-            });
+            tx.execute("DELETE FROM upload_parts WHERE device=?", [device])
+                .ok()?;
         }
-        let p = self.pending.as_mut()?;
-        if p.token != token || p.chat != chat || p.size != size || p.data.len() != offset {
-            return None;
-        }
-        p.last = Instant::now();
-        p.data.extend(bytes);
-        Some(p.data.len())
+        tx.execute(
+            "INSERT INTO upload_parts VALUES(?,?,?,?,?,?,?,unixepoch())",
+            rusqlite::params![device, chat, token, name, size, offset, bytes],
+        )
+        .ok()?;
+        tx.commit().ok()?;
+        Some(offset + bytes.len())
     }
     pub(super) fn finish(&mut self, v: &Value) -> Option<(String, Vec<u8>)> {
-        self.expire();
-        if let Some((db, device)) = &mut self.storage {
-            let tx = db
-                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .ok()?;
-            let (name,size):(String,usize)=tx.query_row("SELECT name,size FROM upload_parts
-                WHERE device=? AND chat=? AND token=? AND saved>unixepoch()-86400 ORDER BY saved DESC LIMIT 1",
-                [device.as_str(),v["chat"].as_str()?,v["token"].as_str()?],|r|Ok((r.get(0)?,r.get(1)?))).ok()?;
-            let mut data = Vec::new();
-            {
-                let mut stmt = tx
-                    .prepare("SELECT bytes FROM upload_parts WHERE device=? ORDER BY start")
-                    .ok()?;
-                let mut parts = stmt.query([&*device]).ok()?;
-                while let Some(row) = parts.next().ok()? {
-                    data.extend_from_slice(row.get_ref(0).ok()?.as_blob().ok()?);
-                }
-            }
-            if data.len() != size {
-                return None;
-            }
-            tx.execute("DELETE FROM upload_parts WHERE device=?", [&*device])
-                .ok()?;
+        let (tx, device) = self.upload()?;
+        let result: rusqlite::Result<(String, usize)> = tx.query_row(
+            "SELECT name,size FROM upload_parts
+                WHERE device=? AND chat=? AND token=? AND start=0",
+            [device, v["chat"].as_str()?, v["token"].as_str()?],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        );
+        let Ok((name, size)) = result else {
             tx.commit().ok()?;
-            return Some((name, data));
-        }
-        let p = self.pending.as_ref()?;
-        if p.chat != v["chat"].as_str()?
-            || p.token != v["token"].as_str()?
-            || p.data.len() != p.size
+            return None;
+        };
+        let mut data = Vec::new();
         {
+            let mut stmt = tx
+                .prepare("SELECT bytes FROM upload_parts WHERE device=? ORDER BY start")
+                .ok()?;
+            let mut parts = stmt.query([device]).ok()?;
+            while let Some(row) = parts.next().ok()? {
+                data.extend_from_slice(row.get_ref(0).ok()?.as_blob().ok()?);
+            }
+        }
+        if data.len() != size {
             return None;
         }
-        let p = self.pending.take()?;
-        Some((p.name, p.data))
+        tx.execute("DELETE FROM upload_parts WHERE device=?", [device])
+            .ok()?;
+        tx.commit().ok()?;
+        Some((name, data))
     }
     pub(super) fn save(&mut self, v: &Value) -> Option<PathBuf> {
         let (raw, bytes) = if v["op"] == "upload.send" {
@@ -543,4 +523,21 @@ mod tests {
         assert!(files.picture(&request).is_none());
         assert!(picture_path(&file, &root).is_none());
     }
+}
+
+#[test]
+fn expired_upload_cannot_be_extended_on_an_open_connection() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("journal");
+    let mut files = Files::open(&path, "phone")?;
+    let mut p = json!({"name":"file","chat":"shop","token":"a","size":PART+1,"data":BASE64.encode(&vec![1;PART]),"offset":0});
+    assert_eq!(files.part(&p), Some(PART));
+    let db = rusqlite::Connection::open(path)?;
+    db.execute("UPDATE upload_parts SET saved=0", [])?;
+    p["offset"] = PART.into();
+    p["data"] = "Ag==".into();
+    assert_eq!(files.part(&p), None);
+    assert_eq!(files.offset(&p), Some(0));
+    assert!(files.finish(&p).is_none());
+    Ok(())
 }

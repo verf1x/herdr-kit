@@ -260,3 +260,14 @@ fn picture_handles_do_not_survive_the_session() -> Result<()> {
     assert_eq!(replay["events"][0]["data"]["item"], json!({"text":"shop"}));
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn journal_is_private() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("journal");
+    let _db = Journal::open(&path, "phone")?;
+    assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o600);
+    Ok(())
+}

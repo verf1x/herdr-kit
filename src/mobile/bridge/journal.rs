@@ -4,7 +4,39 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
-const DAY: u64 = 86400000;
+
+const DAY: u64 = 86_400_000;
+const EVENT_RETENTION: u64 = 7 * DAY;
+const COMMAND_RETENTION: u64 = 30 * DAY;
+
+pub(super) fn database(path: &Path) -> Result<Connection> {
+    #[cfg(unix)]
+    {
+        use std::{
+            fs::{OpenOptions, Permissions},
+            os::unix::fs::{OpenOptionsExt, PermissionsExt},
+        };
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(path)?;
+        if file.metadata()?.permissions().mode() & 0o077 != 0 {
+            file.set_permissions(Permissions::from_mode(0o600))?;
+        }
+    }
+    Ok(Connection::open(path)?)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CommandId {
+    id: Value,
+    chat: String,
+    command: String,
+    probe: bool,
+}
+
 pub(super) struct Journal {
     db: Connection,
     clock: fn() -> u64,
@@ -16,7 +48,7 @@ impl Journal {
         Self::with_clock(path, device, now)
     }
     pub fn with_clock(path: &Path, device: &str, clock: fn() -> u64) -> Result<Self> {
-        let db = Connection::open(path)?;
+        let db = database(path)?;
         // Keep the purge cutoff across clock corrections. Removed claims must stay closed.
         db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
  CREATE TABLE IF NOT EXISTS watermark (id INTEGER PRIMARY KEY, expired INTEGER);
@@ -34,7 +66,7 @@ impl Journal {
         db.execute("DELETE FROM commands WHERE expires < ?", [time])?;
         db.execute(
             "DELETE FROM events WHERE time < ?",
-            [time.saturating_sub(7 * DAY)],
+            [time.saturating_sub(EVENT_RETENTION)],
         )?;
         Ok(Self {
             db,
@@ -49,9 +81,9 @@ impl Journal {
         let time = (self.clock)();
         (command.len() <= 128
             && !key.is_empty()
-            && issued >= time.saturating_sub(30 * DAY)
+            && issued >= time.saturating_sub(COMMAND_RETENTION)
             && issued <= time + DAY)
-            .then(|| issued + 30 * DAY)
+            .then(|| issued + COMMAND_RETENTION)
     }
     pub fn valid(&self, command: &str) -> bool {
         self.expiry(command).is_some()
@@ -81,7 +113,12 @@ impl Journal {
 
 impl Journal {
     pub fn tag(&self, input: &Value, call: &mut Value, probe: bool) {
-        call["id"] = json!([input["id"], input["chat"], input["command"], probe]);
+        call["id"] = json!(CommandId {
+            id: input["id"].clone(),
+            chat: input["chat"].as_str().unwrap_or_default().into(),
+            command: input["command"].as_str().unwrap_or_default().into(),
+            probe
+        });
         call["mark"] = format!(
             "mobile:{}:{}",
             self.device,
@@ -95,22 +132,24 @@ impl Journal {
         call
     }
     pub fn complete(&self, reply: &mut Value) -> Result<()> {
-        if !reply["id"].is_array() {
+        if !reply["id"].is_object() {
             return Ok(());
         }
-        let meta = reply["id"].take();
-        let chat = meta[1].as_str().unwrap_or_default();
-        let command = meta[2].as_str().unwrap_or_default();
-        let probe = meta[3] == true;
+        let CommandId {
+            id,
+            chat,
+            command,
+            probe,
+        } = serde_json::from_value(reply["id"].take())?;
         let success = reply["ok"] == true && (!probe || reply["data"] == true);
         if !probe || success {
             self.db.execute("UPDATE commands SET status=? WHERE device=? AND command=? AND chat=? AND status='unknown'",params![if success{"accepted"}else{"error"},self.device,command,chat])?;
         }
-        let status = self.status(chat, command)?;
+        let status = self.status(&chat, &command)?;
         if probe {
-            *reply = json!({"id":meta[0],"ok":true,"data":status});
+            *reply = json!({"id":id,"ok":true,"data":status});
         } else {
-            reply["id"] = meta[0].clone();
+            reply["id"] = id;
             reply["status"] = status.into();
         }
         Ok(())
@@ -141,7 +180,7 @@ impl Journal {
                 self.device,
                 stream,
                 after,
-                (self.clock)().saturating_sub(7 * DAY)
+                (self.clock)().saturating_sub(EVENT_RETENTION)
             ])?;
             while let Some(row) = rows.next()? {
                 let seq: u64 = row.get(0)?;
@@ -215,7 +254,7 @@ impl Journal {
         )?;
         tx.execute(
             "DELETE FROM events WHERE offset<? OR time<?",
-            params![offset - MAX_BYTES, time.saturating_sub(7 * DAY)],
+            params![offset - MAX_BYTES, time.saturating_sub(EVENT_RETENTION)],
         )?;
         tx.commit()?;
         Ok(())
