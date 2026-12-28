@@ -1,0 +1,76 @@
+[
+  {
+    "hello": {
+      "id": 0,
+      "ok": true,
+      "data": [
+        {
+          "id": "shop",
+          "open": 1,
+          "title": "Shop",
+          "agent": "example",
+          "cwd": "/shop",
+          "status": "working"
+        }
+      ]
+    },
+    "send": {
+      "op": "chat.send",
+      "id": 2,
+      "chat": "shop",
+      "text": "go"
+    },
+    "engine": {
+      "op": "chat.send",
+      "id": 2,
+      "chat": "shop",
+      "text": "go",
+      "later": true
+    }
+  },
+  {
+    "hello": {
+      "id": 0,
+      "ok": true,
+      "data": [
+        {
+          "id": "shop",
+          "open": 1,
+          "title": "Shop",
+          "agent": "example",
+          "cwd": "/shop",
+          "status": "working"
+        }
+      ],
+      "protocol": 2
+    },
+    "sync": {
+      "position": 3,
+      "snapshot": [
+        {
+          "id": "shop",
+          "open": 1,
+          "title": "Shop",
+          "agent": "example",
+          "cwd": "/shop",
+          "status": "working"
+        }
+      ],
+      "events": []
+    },
+    "send": {
+      "op": "chat.send",
+      "id": 2,
+      "chat": "shop",
+      "text": "go",
+      "command": "1700000000000-example"
+    },
+    "engine": {
+      "op": "chat.send",
+      "id": 2,
+      "chat": "shop",
+      "text": "go",
+      "later": true
+    }
+  }
+]

@@ -1,3 +1,4 @@
+import { receiptAction } from "./sync-state.js";
 import { PhoneSocket, forget, pairingCode } from "./pair.js";
 import { camera, invitation } from "./scanner.js";
 import { advance, timeline, prepend } from "./timeline.js";
@@ -162,28 +163,30 @@ function call(op,fields={},done=()=>{},id=current,fail) {
     const command=Date.now()+"-"+crypto.randomUUID();
     const entry={id,op,fields:{...fields,command},done,fail};
     pc.commands.set(command,entry);
-    rememberCommands(pc);
+    try {
+      localStorage.setItem("receipt:"+pc.id+":"+command,JSON.stringify({id,op,command}));
+    } catch {
+      pc.commands.delete(command);
+      $("#error").textContent=T("Allow storage in your browser and try again.");
+      return;
+    }
     return dispatch(pc,entry);
   }
   pending.set(++seq,{op,done,pc,id,fail});
   pc.ws.send(JSON.stringify({id:seq,op,chat:local(id),...fields}));
 }
-// Persist only receipt references in this tab, never message or attachment contents.
-function rememberCommands(pc) {
-  try {
-    const key="receipts:"+pc.id;
-    if (!pc.commands?.size) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key,JSON.stringify([...pc.commands].map(([command,{id,op}])=>({command,id,op}))));
-  } catch {}
-}
+// Use a key per command so two tabs never overwrite each other's receipts.
 function restoreCommands(pc) {
-  if (pc.commands) return;
-  pc.commands=new Map();
-  try {
-    for (const {command,id,op} of JSON.parse(sessionStorage.getItem("receipts:"+pc.id)||"[]")) {
-      if (owner(id)===pc) pc.commands.set(command,{id,op,fields:{command},restored:true,done:()=>{}});
-    }
-  } catch {}
+  pc.commands??=new Map();
+  for (const key of Object.keys(localStorage)) {
+    if (!key.startsWith("receipt:"+pc.id+":")) continue;
+    try {
+      const {id,op,command}=JSON.parse(localStorage.getItem(key));
+      if (owner(id)===pc && !pc.commands.has(command)) {
+        pc.commands.set(command,{id,op,fields:{command},restored:true,done:()=>{}});
+      }
+    } catch {}
+  }
 }
 function settle(pc,entry,status) {
   if (status!=="accepted" && status!=="error") {
@@ -192,7 +195,7 @@ function settle(pc,entry,status) {
     return;
   }
   pc.commands.delete(entry.fields.command);
-  rememberCommands(pc);
+  localStorage.removeItem("receipt:"+pc.id+":"+entry.fields.command);
   if (status==="accepted") entry.done();
   else {
     $("#error").textContent=T("Request failed");
@@ -205,30 +208,47 @@ function dispatch(pc,entry) {
 }
 function reconcile(pc,entry) {
   call("command.status",{command:entry.fields.command},status=>{
-    if (status==="missing" && entry.restored) settle(pc,entry,"error");
-    else if (status==="missing" && !entry.unknown) dispatch(pc,entry);
-    else settle(pc,entry,status);
+    const action=receiptAction(status,entry);
+    if (action==="retry") dispatch(pc,entry);
+    else settle(pc,entry,action);
   },entry.id,()=>settle(pc,entry,"unknown"));
 }
 function applied(pc,position) {
+  pc.received=position;
+  if (pc.awaiting && pc.awaiting===current && !ready) return;
+  pc.awaiting=null;
   pc.position=position;
   pc.ws.send(JSON.stringify({op:"sync.ack",position}));
 }
 function resume(pc,initial,show) {
   pc.stream??=crypto.randomUUID();
   const after=pc.position||0;
+  pc.received=after;
+  pc.awaiting=null;
   call("sync",{stream:pc.stream,after},data=>{
     let last=after;
     if (!Number.isSafeInteger(data.position) || data.position<0) return pc.ws.close();
     if (!data.snapshot) {
-      // The welcome list and fresh chat.open supersede historical chat deltas.
-      // Keep ordered metadata that is not part of the list.
+      // Apply replay to the stale view before the authoritative list and chat snapshot.
       for (const event of data.events) {
         if (event.seq!==++last) return pc.ws.close();
+        if (event.ev==="chats" && event.data.one) {
+          const id=full(pc,event.data.one.id);
+          chats.set(id,{...event.data.one,id});
+        }
+        if (owner(current)===pc && loaded && event.ev==="chat:"+local(current)) {
+          const data=event.data;
+          if (data.snapshot) items=new Map(data.snapshot.items.map(i=>[i.id,i]));
+          if (data.item) items.set(data.item.id,data.item);
+        }
         if (event.ev==="usage") pc.usage=event.data;
         if (event.ev==="mobile.models") pc.catalog=event.data;
       }
       if (last!==data.position) return pc.ws.close();
+    }
+    if (owner(current)===pc) {
+      pc.awaiting=current;
+      if (loaded && data.events.length) refresh(false);
     }
     show(data.snapshot||initial);
     applied(pc,data.position);
@@ -971,7 +991,9 @@ function dropChats(pc) {
 }
 function clearPrivateData(pc) {
   pc.commands?.clear();
-  rememberCommands(pc);
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith("receipt:"+pc.id+":")) localStorage.removeItem(key);
+  }
   pc.transfer=null;
   dropChats(pc);
   for (const map of [drafts,attachments,places]) {
@@ -1040,7 +1062,7 @@ function connect(pc) {
       pc.probe=null;
       return;
     }
-    let position=pc.position||0;
+    let position=pc.received||0;
     for (const m of batch) {
       if (m.seq!==undefined && pc.protocol===2) {
         if (m.seq<=position) continue;
@@ -1114,7 +1136,7 @@ function connect(pc) {
       }
     }
     if (!batch[0]?.part) ws.send('{"ack":1}');
-    if (batch.some(m=>m.seq!==undefined) && pc.protocol===2) applied(pc,position);
+    if (pc.protocol===2 && (batch.some(m=>m.seq!==undefined) || (pc.awaiting && ready && owner(current)===pc))) applied(pc,position);
   };
   ws.onclose=disconnected;
   function disconnected(e,immediate=false) {
