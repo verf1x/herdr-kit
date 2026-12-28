@@ -1,0 +1,330 @@
+//! Only the engine can mint a picture reference. Upload paths are always local choices.
+use super::{Value, json, rows};
+use data_encoding::BASE64;
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Component, Path, PathBuf},
+    sync::LazyLock,
+    time::Instant,
+};
+use uuid::Uuid;
+const PART: usize = 1024 * 1024;
+const MAX: usize = 25 * PART;
+
+#[derive(Default)]
+pub(super) struct Files {
+    pending: Option<Upload>,
+    refs: HashMap<String, Gallery>,
+}
+struct Upload {
+    chat: String,
+    token: String,
+    name: String,
+    size: usize,
+    data: Vec<u8>,
+    last: Instant,
+}
+#[derive(Default)]
+struct Gallery {
+    live: Vec<Value>,
+    rows: HashMap<Value, Vec<Picture>>,
+}
+struct Picture {
+    key: String,
+    path: PathBuf,
+    root: PathBuf,
+}
+
+fn decode(data: &Value, limit: usize) -> Option<Vec<u8>> {
+    let encoded = data.as_str()?;
+    if encoded.is_empty() || encoded.len() > limit.div_ceil(3) * 4 {
+        return None;
+    }
+    let bytes = BASE64.decode(encoded.as_bytes()).ok()?;
+    (bytes.len() <= limit).then_some(bytes)
+}
+
+impl Files {
+    pub(super) fn drop_chat(&mut self, chat: &str) {
+        self.refs.remove(chat);
+        if self.pending.as_ref().is_some_and(|p| p.chat == chat) {
+            self.pending = None
+        }
+    }
+    pub(super) fn expire(&mut self) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.last.elapsed().as_secs() >= 90)
+        {
+            self.pending = None
+        }
+    }
+    pub(super) fn part(&mut self, v: &Value) -> Option<usize> {
+        self.expire();
+        let size = usize::try_from(v["size"].as_u64()?).ok()?;
+        let offset = usize::try_from(v["offset"].as_u64()?).ok()?;
+        let token = v["token"].as_str()?;
+        let chat = v["chat"].as_str()?;
+        if token.len() > 64 || size > MAX || offset >= size {
+            return None;
+        }
+        let bytes = decode(&v["data"], PART)?;
+        if bytes.len() != PART.min(size - offset) {
+            return None;
+        }
+        if offset == 0 {
+            let name = v["name"].as_str()?;
+            if name.encode_utf16().count() > 512 {
+                return None;
+            }
+            self.pending = Some(Upload {
+                chat: chat.into(),
+                token: token.into(),
+                name: name.into(),
+                size,
+                data: Vec::new(),
+                last: Instant::now(),
+            });
+        }
+        let p = self.pending.as_mut()?;
+        if p.token != token || p.chat != chat || p.size != size || p.data.len() != offset {
+            return None;
+        }
+        p.last = Instant::now();
+        p.data.extend(bytes);
+        Some(p.data.len())
+    }
+    pub(super) fn finish(&mut self, v: &Value) -> Option<(String, Vec<u8>)> {
+        self.expire();
+        let p = self.pending.as_ref()?;
+        if p.chat != v["chat"].as_str()?
+            || p.token != v["token"].as_str()?
+            || p.data.len() != p.size
+        {
+            return None;
+        }
+        let p = self.pending.take()?;
+        Some((p.name, p.data))
+    }
+    pub(super) fn save(&mut self, v: &Value) -> Option<PathBuf> {
+        let (raw, bytes) = if v["op"] == "upload.send" {
+            self.finish(v)?
+        } else {
+            (
+                v["upload"]["name"].as_str()?.to_owned(),
+                decode(&v["upload"]["data"], 5 * PART)?,
+            )
+        };
+        let name = raw
+            .chars()
+            .rev()
+            .take(60)
+            .map(|c| {
+                if c.is_alphanumeric() || "._ -".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<String>();
+        let name = name.trim_end_matches(['.', ' ']);
+        if name.is_empty() {
+            return None;
+        }
+        let dir = crate::state_dir().join("pasted");
+        fs::create_dir_all(&dir).ok()?;
+        let path = dir.join(format!("{}-{name}", Uuid::new_v4().simple()));
+        let mut opts = fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut file = opts.write(true).create_new(true).open(&path).ok()?;
+        if file.write_all(&bytes).is_err() {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return None;
+        }
+        Some(path)
+    }
+    pub(super) fn collect(&mut self, chat: &str, root: &Path, data: &mut Value) {
+        let snapshot = data["snapshot"].is_object();
+        let single = data["item"].is_object();
+        let keep = data["snapshot"]["older"].as_bool().unwrap_or(false);
+        let items = if snapshot {
+            data["snapshot"]["items"]
+                .as_array_mut()
+                .map(Vec::as_mut_slice)
+        } else if single {
+            Some(std::slice::from_mut(&mut data["item"]))
+        } else {
+            data.get_mut("items")
+                .and_then(Value::as_array_mut)
+                .map(Vec::as_mut_slice)
+        };
+        let Some(items) = items else { return };
+        let gallery = self.refs.entry(chat.into()).or_default();
+        if snapshot {
+            if let Some(first) = items
+                .first()
+                .filter(|_| keep)
+                .and_then(|i| gallery.live.iter().position(|k| k == &i["id"]))
+            {
+                for id in &gallery.live[first..] {
+                    gallery.rows.remove(id);
+                }
+            } else {
+                gallery.rows.clear()
+            }
+            gallery.live.clear();
+        }
+        for item in items {
+            let id = item["id"].clone();
+            if snapshot || single && !gallery.live.contains(&id) {
+                gallery.live.push(id.clone())
+            }
+            let prior = gallery.rows.remove(&id).unwrap_or_default();
+            let mut list = Vec::<Picture>::new();
+            let mut hints = vec![];
+            let mut add = |s: &str, link: bool| {
+                if s.len() > 4096
+                    || s.starts_with(['/', '\\'])
+                        && s.chars().nth(1).is_some_and(|c| matches!(c, '/' | '\\'))
+                    || s.chars().any(char::is_control)
+                {
+                    return;
+                }
+                let path = Path::new(s);
+                if path.components().any(|c| matches!(c, Component::ParentDir))
+                    || (!path.is_absolute() && (root.as_os_str().is_empty() || s.contains(':')))
+                {
+                    return;
+                }
+                if !matches!(
+                    path.extension()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or_default()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif"
+                ) {
+                    return;
+                }
+                let path = root.join(path);
+                if !path.is_file() || list.iter().any(|p| p.path == path) {
+                    return;
+                }
+                let key = prior
+                    .iter()
+                    .find(|p| p.path == path)
+                    .map(|p| p.key.clone())
+                    .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
+                let mut hint = json!({"name":path.file_name().unwrap_or_default().to_string_lossy(),"key":key});
+                if link {
+                    hint["link"] = s.into()
+                }
+                hints.push(hint);
+                list.push(Picture {
+                    key,
+                    path,
+                    root: root.to_owned(),
+                });
+            };
+            for f in rows(&item["files"]) {
+                if f["image"] == true
+                    && let Some(s) = f["path"].as_str()
+                {
+                    add(s, false)
+                }
+            }
+            for p in rows(&item["tool"]["pics"]) {
+                if let Some(s) = p.as_str() {
+                    add(s, false)
+                }
+            }
+            if item["kind"] == "text"
+                && let Some(text) = item["text"].as_str()
+            {
+                static LINK: LazyLock<regex::Regex> = LazyLock::new(|| {
+                    regex::Regex::new(r"\]\(\s*(?:<([^>\r\n]+)>|([^\s)]+))").unwrap()
+                });
+                let mut fenced = false;
+                for line in text.lines() {
+                    if line.trim_start().starts_with("~~~")
+                        || line.trim_start().starts_with("\x60\x60\x60")
+                    {
+                        fenced = !fenced;
+                        continue;
+                    }
+                    if !fenced {
+                        for prose in line.split('\x60').step_by(2) {
+                            for cap in LINK.captures_iter(prose) {
+                                if let Some(m) = cap.get(1).or_else(|| cap.get(2)) {
+                                    add(m.as_str(), true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !list.is_empty() {
+                gallery.rows.insert(id, list);
+                item["mobilePictures"] = hints.into()
+            }
+        }
+    }
+    pub(super) fn picture(&self, v: &Value) -> Option<Value> {
+        let p = self
+            .refs
+            .get(v["chat"].as_str()?)?
+            .rows
+            .get(&v["item"])?
+            .iter()
+            .find(|p| p.key == v["key"])?;
+        let offset = usize::try_from(v["offset"].as_u64()?).ok()?;
+        if !offset.is_multiple_of(PART) || offset >= MAX {
+            return None;
+        }
+        let real = p.path.canonicalize().ok()?;
+        if p.path.starts_with(&p.root) && !p.root.as_os_str().is_empty() {
+            if !real.starts_with(p.root.canonicalize().ok()?) {
+                return None;
+            }
+        } else if fs::symlink_metadata(&p.path).ok()?.file_type().is_symlink() {
+            return None;
+        }
+        let mut opts = fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        }
+        let mut f = opts.read(true).open(real).ok()?;
+        let meta = f.metadata().ok()?;
+        let size = usize::try_from(meta.len()).ok()?;
+        if !meta.is_file() || size > MAX || offset >= size {
+            return None;
+        }
+        let mut head = [0; 16];
+        f.read_exact(&mut head).ok()?;
+        let kind = match image::guess_format(&head).ok()? {
+            k @ (image::ImageFormat::Png
+            | image::ImageFormat::Jpeg
+            | image::ImageFormat::WebP
+            | image::ImageFormat::Gif
+            | image::ImageFormat::Avif) => k.to_mime_type(),
+            _ => return None,
+        };
+        f.seek(SeekFrom::Start(offset as u64)).ok()?;
+        let mut buf = vec![0; PART.min(size - offset)];
+        f.read_exact(&mut buf).ok()?;
+        Some(json!({"type":kind,"size":size,"data":BASE64.encode(&buf)}))
+    }
+}
