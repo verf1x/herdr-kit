@@ -118,3 +118,9 @@ Tap an action to read its command and output. The work heading shows elapsed tim
 **Match desktop** follows the selected computer's palette. The feed uses the first online computer with a palette. Before the first sync the phone uses its own appearance. Custom JSON themes supply their colors. Built-in themes without palette files use Graphite or Paper as a base.
 
 The sliders at the top right let you follow the phone instead or choose Graphite, Paper or Catppuccin Mocha. The choice stays on this device.
+
+## Returning to the app
+
+The PWA checks the connection to the computer when it becomes visible, returns from the browser cache or detects a network change. If the gateway does not respond within 750 ms, the PWA opens another socket without waiting for the old one to close. Older gateways also work because their error reply echoes the probe ID.
+
+The thread stays visible while reconnecting. You can edit the draft. The status warns you that messages may be out of date and sending stays disabled until the computer supplies a fresh snapshot. The page keeps this state in memory. Reloading or closing it can lose the draft. See the [measurements](mobile-baseline.md) and [standalone PWA build](https://github.com/verf1x/herdr-kit-mobile).

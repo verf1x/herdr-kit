@@ -693,9 +693,10 @@ function controls() {
   $("#create").disabled = !ready || !loaded;
   const c = chats.get(current);
   $("#title").textContent = c ? title(c) : "Herdr Kit";
-  $("#status").textContent = !ready ? T("No connection") : c ? [owner(current)?.name,c.agent,status(c)].join(" · ") : "";
+  $("#status").textContent = !ready ? (loaded ? T("Messages may be out of date") : T("No connection")) : c ? [owner(current)?.name,c.agent,status(c)].join(" · ") : "";
   $("#stop").hidden = !c || c.status === "idle";
-  $("textarea").disabled = !ready || !loaded;
+  $("#stop").disabled = $("#ask").inert = !ready || !loaded;
+  $("textarea").disabled = !loaded;
   for (const button of document.querySelectorAll("footer button")) button.disabled = !ready || !loaded;
   modelButton(c);
   metrics(c);
@@ -750,6 +751,13 @@ function ask(a) {
   }
 }
 function update(d) {
+  if (!ready) {
+    if (!d.snapshot) return;
+    remember();
+    loaded=false;
+    past=null;
+    ready=true;
+  }
   const place=d.snapshot && !loaded && places.get(current);
   if (d.snapshot) {
     const next=new Map(d.snapshot.items.map(i=>[i.id,i]));
@@ -905,12 +913,26 @@ function connect(pc) {
   }
   const ws = pc.ws = managed ? new PhoneSocket(url,pc,wait) : new WebSocket(url);
   pc.connecting=true;
-  let timeout=setTimeout(()=>ws.close(),15000);
+  // A black-holed TCP connection can take minutes to emit close.
+  function expire() {
+    if (pc.ws!==ws || !computers.has(pc.id)) return;
+    ws.close();
+    disconnected({code:4010},true);
+  }
+  pc.check=()=>{
+    if (pc.probe) return;
+    if (ws.readyState!==1) return expire();
+    pc.probe=++seq;
+    timeout=setTimeout(expire,750);
+    ws.send(JSON.stringify({id:pc.probe,op:"ping"}));
+  };
+  let timeout=setTimeout(expire,15000);
   ws.onopen = () => {
+    if (pc.ws!==ws) return;
     if (!managed) return ws.send(pc.key);
     hide();
     clearTimeout(timeout);
-    timeout=setTimeout(()=>ws.close(),12000);
+    timeout=setTimeout(expire,12000);
     pc.saved=true;
     save();
   };
@@ -920,6 +942,12 @@ function connect(pc) {
     if (batch[0]?.ev==="desktop.theme") {
       pc.palette=batch[0].data;
       syncTheme();
+      return;
+    }
+    // Old gateways echo the ID with ok:false. That also proves a round trip.
+    if (pc.probe && batch[0]?.id===pc.probe) {
+      clearTimeout(timeout);
+      pc.probe=null;
       return;
     }
     if (!batch[0]?.part) ws.send('{"ack":1}');
@@ -941,7 +969,10 @@ function connect(pc) {
           chats.set(c.id,c);
         }
         if (!$("#login").hidden) enter();
-        else if (owner(current)===pc) select(chats.get(current)?.open?current:null);
+        else if (owner(current)===pc) {
+          if (chats.get(current)?.open) call("chat.open",{limit:PAGE});
+          else select(null);
+        }
         else list();
       } else if (m.id==="usage" || m.ev==="usage") {
         pc.usage=m.data;
@@ -978,10 +1009,14 @@ function connect(pc) {
       }
     }
   };
-  ws.onclose=e=>{
+  ws.onclose=disconnected;
+  function disconnected(e,immediate=false) {
     clearTimeout(timeout);
     if (ws!==pc.ws || !computers.has(pc.id)) return;
+    pc.ws=null;
+    pc.probe=null;
     pc.online=false;
+    if (owner(current)===pc) loading=null;
     if (pc.transfer) $("#error").textContent=T("Upload interrupted. Send the message again.");
     pc.transfer=null;
     pc.catalog=null;
@@ -991,7 +1026,7 @@ function connect(pc) {
       if (entry.op==="picture.part" || entry.op==="chat.history") entry.fail();
       pending.delete(n);
     }
-    if (owner(current)===pc) photos.clear();
+
     hide();
     if (!pc.saved || (managed && e.code===4003)) {
       const wasCurrent=owner(current)===pc;
@@ -1026,14 +1061,12 @@ function connect(pc) {
     }
     if (owner(current)===pc) {
       remember();
-      ready=loaded=false;
+      ready=false;
       if (sheet.open) sheet.close();
-      resetFeed();
-      ask(null);
-      $("article").replaceChildren(el("p",T("Open Herdr Kit on the computer and check the connection."),"empty"));
-      $("textarea").readOnly=false;
+      indicator();
       controls();
     } else { syncTheme();list(); }
+    if (immediate && !pc.failures) return connect(pc);
     pc.failures=(pc.failures || 0)+1;
     pc.retry=setTimeout(()=>connect(pc),Math.min(document.hidden ? 30000 : 10000,1000*2**Math.min(pc.failures,5)));
   };
@@ -1151,7 +1184,13 @@ function scan(invite) {
 scan(initialInvite);
 window.addEventListener("hashchange",()=>scan(readInvite()));
 function reconnect() {
-  for (const pc of computers.values()) if (pc.saved && !pc.online && !pc.connecting) connect(pc);
+  for (const pc of computers.values()) {
+    if (!pc.saved || pc.connecting) continue;
+    if (!pc.online) connect(pc);
+    else pc.check();
+  }
 }
 window.addEventListener("online",reconnect);
+window.addEventListener("pageshow",e=>{ if (e.persisted) reconnect(); });
+navigator.connection?.addEventListener("change",reconnect);
 document.addEventListener("visibilitychange",()=>{ if (!document.hidden) reconnect(); });

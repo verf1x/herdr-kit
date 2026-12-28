@@ -6,6 +6,10 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+### Fixed
+
+- When you return to the phone, the PWA checks the connection and keeps your thread, reading position and draft visible while reconnecting.
+
 ## [0.24.2] - 2026-12-28
 
 ### Fixed

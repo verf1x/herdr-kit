@@ -46,3 +46,19 @@ All 30 runs count, including the first. Compare p95 by nearest rank (29th sorted
 On an isolated test account follow [mobile setup](mobile.md). Record the phone model, OS, refresh rate, browser, Kit and relay revisions, VPS region, desktop hardware and power mode. Use a dedicated test router. For the normal profile target 20 ms RTT per leg, 50 Mbit/s symmetric, no added loss. Verify each leg before testing. Repeat separately with 300 ms total RTT and 5% packet loss.
 
 Repeat 30 times per profile using the same synthetic chat and file. Record a browser performance trace and screen capture. Force-stop and reopen the paired client, open history, background it for 30 s, return, switch Wi-Fi to cellular, send and attach. Record first visible cached text, connection, last missing event, local echo and first and last reply frames separately. Verify reading position and “New messages”. Measure relay handling with its own monotonic clock and collect per-process CPU, RSS and interface byte deltas. Count agent starts on the computer. Report failures alongside nearest-rank percentiles. Compare visible p95 against [#3](https://github.com/verf1x/herdr-kit/issues/3) only on the normal physical profile.
+
+## Wake probe and Base64, 2026-12-28
+
+Repeat with the host and profile above. For the last two commands use Node 25.2.1 to compare the fallback with native Base64.
+
+```sh
+node mobile/bench/run.js 30 20
+node mobile/bench/run.js 30 20 --codec --legacy-base64
+node mobile/bench/run.js 30 20 --codec
+```
+
+[Repeat](../mobile/bench/resume.json) versus stage 1, p95 in ms. Cold start 74.45 vs 130.25, reconnect 66.78 vs 134.44, switch 64.34 vs 108.20, history 32.12 vs 45.91, stream 158.59 vs 278.45, file 101.23 vs 239.93. All 30 runs passed. The original traffic totals were identical. CPU stayed at 187 ms and RSS reached 117,846,016 bytes. None of the original p95 values increased in this sample. Host load varies, so these differences alone do not measure the effect of the PWA change.
+
+A separate probe on the live socket took 28.68 ms including the outbound delay and exchanged 52 bytes, outside those totals. The 1 MiB part occupied 1,398,213 bytes as JSON. Base64 and JSON encoding took 2.40 ms and the round trip from send to acknowledgement took 36.96 ms, excluding the delay.
+
+The optional codec pass seals and opens that same JSON locally after each run. Its allocations affect subsequent RSS samples. The v2 payload stayed at 1,864,308 bytes. Sealing fell from 81.62 to 5.40 ms and opening from 8.27 to 3.63 ms ([fallback](../mobile/bench/before.json), [native](../mobile/bench/after.json)). The [mobile client tests](https://github.com/verf1x/herdr-kit-mobile) simulate sleep and network changes in Chromium. Physical tests remain outstanding.
