@@ -12,6 +12,7 @@ const FRAME = 24;
 const TALL = 900;
 
 let still = false;
+export const systemStill = () => still;
 /** The Mac's own "Reduce motion" turns all of it off. */
 export function askStill() {
   if (window()?.platform !== "macos") return;

@@ -1,5 +1,5 @@
-# Domain docs
+# Domain documents
 
-Use one vocabulary for the whole project. Read [decisions](../decisions.md) before proposing a change. When present, read the root `GLOSSARY.md` and relevant records under `docs/adr/`. Use the agreed terms in issues, tests and documentation.
+[docs/decisions.md](../decisions.md) holds what the owner chose, with date and reason, and its pair `docs/decisions.ru.md` the same in Russian: a new decision goes to the end of its section in both, not into `docs/adr/`. How threads behave and what their words mean is in [threads.md](../threads.md), how the parts work in [architecture.md](../architecture.md), what a person can do in the [guide](../guide.md). Read the part about your area before design work. There is no `GLOSSARY.md` yet: `domain-modeling` writes it when the first word is settled.
 
-Create the glossary when the first term is settled. Record owner decisions with dates and reasons in the existing decisions log. Link to a detailed ADR for a consequential trade-off when needed. Raise conflicts with the owner before changing a decision. Keep English and Russian project documents paired.
+A settled word goes to the glossary, a lasting trade-off to the decisions once the owner has agreed, an open question to its Issue. When a task contradicts a decision, say so before building.

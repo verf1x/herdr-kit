@@ -2,6 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, Scrollbar } from "gpui-base";
 import { checking, panes, spaces, window } from "herdr";
+import { glassOn } from "./glass.js";
 import { Folders } from "./folders.js";
 import { keep } from "./known.js";
 import { T } from "./lang.js";
@@ -160,6 +161,6 @@ export function treeName(t, repo, place, short) {
 }
 
 export const MARK = { "?": T("New##file"), A: T("New##file"), M: T("Changed##file"), D: T("Deleted##file"), U: T("Conflict"), T: T("Changed##file") };
-export const markColor = (t, m) => m === "?" || m === "A" ? t.ansi2 : m === "D" || m === "U" ? t.ansi1 : t.working;
+export const markColor = (t, m) => m === "?" || m === "A" ? t.ansi2 : m === "D" || m === "U" ? t.ansi1 : glassOn() ? "#c5b8df" : t.working;
 export const kindColor = (t, kind) => ({ keyword: t.ansi5, string: t.ansi2, comment: t.dim, number: t.ansi3 })[kind];
 export const empty = (t, text) => div().p(14).text_size(12.5).line_height("19px").text_color(t.dim).child(text);

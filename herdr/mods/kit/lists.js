@@ -1,13 +1,15 @@
+import { glassOn } from "./glass.js";
 import { div } from "gpui-kit";
-import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { checking, run, setAgentOrder, window } from "herdr";
+import { h_flex, v_flex, ScrollHandle, Input, InputState } from "gpui-base";
+import { checking, panes, run, setAgentOrder, window } from "herdr";
+import { action } from "./comments.js";
 import { Chats } from "./chats.js";
 import { Engine } from "./engine.js";
 import { Folders } from "./folders.js";
 import { cap, holding, tip } from "./keys.js";
 import { known } from "./known.js";
 import { T } from "./lang.js";
-import { ago, appName, badges, base, checkouts, closable, lively, loudest, saying, sections, tally, unfolded, usedOf, whereOf } from "./model.js";
+import { ago, appName, badges, base, busy, checkouts, closable, lively, loudest, saying, sections, tally, unfolded, usedOf, whereOf } from "./model.js";
 import { measured, pointer, zoom } from "./size.js";
 import * as store from "./store.js";
 import { Motion } from "./motion.js";
@@ -39,6 +41,7 @@ export class Top {
 /** Threads under their projects, all threads in a row, or both lists; what a row says is the person's choice (look.js). */
 export class Sidebar {
   constructor(cx) {
+    this.treeName = InputState.new({ placeholder: T("Worktree label") });
     this.sessions = [];
     this.chats = new Chats(["line"]);
     if (checking()) this.chats.hear(SAMPLE); else store.startVisits();
@@ -87,9 +90,9 @@ export class Sidebar {
 
   top(t) {
     return h_flex().flex_none().h(40).px(8).mb(4).gap(4).items_center()
-      .child(h_flex().id("kit-search").h(30).flex_1().min_w(0).px(9).gap(9).items_center().rounded(8).bg(t.hover).text_color(t.dim).hover(s => s.text_color(t.foreground)).cursor_pointer().tooltip(T("Find a thread or project")).on_click(openSearch)
+      .child(h_flex().id("kit-search").h(30).flex_1().min_w(0).px(9).gap(9).items_center().rounded(this.glass ? 15 : 8).bg(this.glass ? "#17171a" : t.hover).text_color(t.dim).hover(s => this.glass ? s.bg(t.hover).text_color(t.foreground) : s.text_color(t.foreground)).cursor_pointer().tooltip(T("Find a thread or project")).on_click(openSearch)
         .child(icon("search", 13)).child(div().min_w(0).truncate().child(T("Search"))))
-      .child(iconButton(t, "kit-look", "sliders", T("Look of the list"), () => store.openLook(this.high ? Math.floor(this.high) - 14 : undefined), 14).size(28).rounded(8));
+      .child(iconButton(t, "kit-look", "sliders", T("Look of the list"), () => store.openLook(this.high ? Math.floor(this.high) - 14 : undefined), 14).size(this.glass ? 30 : 28).rounded(this.glass ? 15 : 8));
   }
 
   /** The row shrinks away while the engine closes the thread. One it doesn't close comes back. */
@@ -123,12 +126,13 @@ export class Sidebar {
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).tooltip(p.path)
       .on_click(() => { store.choose(p.path); if (picks) store.setOnly(on ? null : p.path); else this.unfold(p.path, open); })
       .on_mouse_down("right", () => menu({ project: { path: p.path, name: p.name, pinned: p.pinned, open: p.open || p.marks.length > 0 } }))
-      .children(L.mark === "none" ? [] : [folder(t, p.path, z(14), L.mark === "letters", this.badges.get(p.path))])
+      .children(L.mark === "none" ? [] : [this.glass && L.mark !== "letters" ? icon("folder", z(14)).text_color(t.muted) : folder(t, p.path, z(14), L.mark === "letters", this.badges.get(p.path))])
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().when(!picks, el => el.font_medium()).text_color(p.open || p.marks.length || open || on ? t.foreground : t.muted).child(p.name))
         .when(Boolean(p.hint), el => el.child(div().min_w(0).truncate().text_color(t.dim).child(p.hint)))
         .children(picks ? [] : [icon(open ? "chevron-down" : "chevron-right", 11).text_color(t.dim)]))
       .children([this.pin(t, p.path, p.pinned, () => store.togglePinnedProject(p.path)),
+        hot && L.under === "trees" && this.folders.at(p.path)?.top && this.small(t, "refresh-" + p.path, "reload", T("Refresh"), cx => cx.spawn(async cx => { await this.folders.trees(p.path); cx.notify(); })),
         hot && this.small(t, `new-in-${p.path}`, "plus", T`New thread in ${p.name}`, () => store.openNew({ project: p.path, tree: null }))].filter(Boolean))
       .children(L.count && !hot && p.count ? [div().flex_none().text_size(z(12)).text_color(t.dim).child(String(p.count))] : [])
       // Unfolded, the threads say it themselves.
@@ -156,7 +160,9 @@ export class Sidebar {
     const { z, y, look: L } = this, state = fold && !fold.open ? loudest(r) : r.status, quiet = state === "idle", hot = this.hovered === r.id, row = of || quiet && L.calm === "line" ? "line" : nested ? L.nest : L.row, dent = (nested && L.mark !== "none" ? z(23) : 0) + (of ? z(row === "line" && L.row === "card" && !nested ? 18 : 23) : 0), urgent = ["blocked", "failed", "done"].includes(state);
     const where = r.elsewhere ? appName(r.elsewhere) : null, small = z(12), dim = s => div().flex_none().text_size(small).text_color(t.dim).child(s);
     const lead = L.icon === "none" ? null : ["project", "letters"].includes(L.icon) && !nested && !of ? folder(t, r.project, z(14), L.icon === "letters", this.badges.get(r.project)) : programIcon(t, r, z(14));
-    const title = div().min_w(0).truncate().text_color(quiet && !r.active && (nested || of || L.calm === "line") ? t.muted : t.foreground).when(urgent, el => el.font_medium()).child(r.title);
+    const quietTitle = quiet && !r.active && (nested || of || L.calm === "line");
+    const titleColor = this.glass ? (r.active ? "#f5f5f7" : quietTitle ? t.muted : "#c6c6ce") : (quietTitle ? t.muted : t.foreground);
+    const title = div().min_w(0).truncate().text_color(titleColor).when(urgent || (this.glass && r.active), el => el.font_medium()).child(r.title);
     // Under the pointer the buttons take the place of the time; the mark stays.
     const act = hot ? [
       r.session && this.small(t, `pin-${r.id}`, r.pinned ? "pin-off" : "pin", r.pinned ? T("Unpin") : T("Pin"), () => store.togglePinnedThread(r)),
@@ -175,7 +181,8 @@ export class Sidebar {
     const under = h_flex().min_w(0).gap(5).items_center().text_size(small).line_height(`${z(16)}px`).text_color(t.muted).children(place.flatMap((x, i) => i ? [div().flex_none().text_color(t.dim).child("·"), x] : [x]));
     const box = this.hover((row === "line" ? h_flex().items_center() : row === "two" ? h_flex().items_start() : v_flex()).id(`thread-${r.id}`).w_full().flex_none().rounded(row === "card" ? 10 : 8).cursor_pointer(), r.id)
       .when(r.active, el => el.bg(t.selected)).when(!r.active, el => el.hover(s => s.bg(t.hover)))
-      .on_click(() => store.openThread(r))
+      .when(r.kind === "past", el => el.tooltip(T("Shift-click to open beside this chat")))
+      .on_click(e => store.openThread(r, e.modifiers.shift || store.besideFocused()))
       .on_mouse_down("right", () => menu({ thread: r }));
     if (row === "line") return box.h(y(30)).pl(8 + dent).pr(8).gap(z(9)).children(lead ? [lead] : [])
       .child(h_flex().flex_1().min_w(0).gap(8).child(title).children(nested && !of || of?.project === r.project ? [] : [div().flex_1().min_w(z(36)).truncate().text_size(small).text_color(t.dim).child(whereOf(r))])).child(right);
@@ -195,20 +202,69 @@ export class Sidebar {
   }
 
   /** A checkout of a project with the threads open in it. The one on screen is framed. */
-  checkout(t, p, c, now) {
+  treeActions(t, project, c, tag) {
+    const close = () => { this.managing = this.confirm = null; };
+    const save = archived => { store.labelTree(c.path, { name: this.treeName.value().trim(), archived }); close(); };
+    const remove = cx => {
+      if (this.removing) return;
+      this.removing = true;
+      cx.spawn(async cx => {
+        try {
+          await this.engine.call("git.remove_tree", { root: project, path: c.path, branch: c.branch, confirmed: true });
+          store.labelTree(c.path, {});
+          await this.folders.trees(project);
+          if (this.managing === c.path) close();
+        } catch (e) { store.say(T("Could not remove worktree"), wrong(e).why); }
+        finally { this.removing = false; cx.notify(); }
+      });
+    };
+    const inside = path => path === c.path || path?.startsWith(c.path + "/");
+    const safe = !c.main && c.branch && !c.rows.some(r => r.kind !== "past" || r.elsewhere || ["working", "blocked", "waiting"].includes(r.status))
+      && !panes().some(p => inside(p.cwd)) && !store.edits().some(e => inside(e.root));
+    return v_flex().flex_none().px(7).py(6).gap(5)
+      .child(div().truncate().text_size(11).text_color(t.dim).tooltip(c.path).child(c.path))
+      .when(!this.confirm, el => el.child(Input.new(this.treeName).w_full().h(28).text_size(12).text_color(t.foreground)))
+      .when(Boolean(this.confirm), el => el.child(div().text_size(12).text_color(t.blocked).child(T("Remove this checkout? The branch and threads will stay."))))
+      .child(h_flex().flex_wrap().gap(4).children([
+        !this.confirm && action(t, "tree-save", T("Save"), true, () => save(tag.archived)),
+        !this.confirm && action(t, "tree-hide", tag.archived ? T("Restore worktree") : T("Archive worktree"), false, () => save(!tag.archived)),
+        safe && action(t, "tree-remove", T("Remove worktree"), false, this.confirm ? remove : () => { this.confirm = true; }),
+        action(t, "tree-cancel", T("Cancel"), false, close),
+      ].filter(Boolean)));
+  }
+
+  checkout(t, p, c, now, tag = {}) {
     const { z, y } = this, id = `${p.path}-${c.path}`, here = c.rows.some(r => r.active), [first] = tally(c.rows.map(r => r.status))[0] ?? [], start = () => store.openNew({ project: p.path, tree: c.main ? null : c.path });
+    const manage = cx => {
+      this.managing = c.path; this.confirm = false;
+      this.treeName.set_value(tag.name ?? "");
+      this.treeName.focus();
+    };
     const row = this.hover(h_flex().id(`tree-${id}`).w_full().h(y(30)).pl(8).pr(8).gap(z(9)).flex_none().items_center().rounded(8).cursor_pointer(), id)
-      .when(!here, el => el.hover(s => s.bg(t.hover))).tooltip(T`${c.path}\nPress to start a new thread here`).on_click(start)
+      .when(this.glass || !here, el => el.hover(s => s.bg(t.hover))).tooltip(T`${c.path}\nPress to start a new thread here`).on_click(start)
       .child(h_flex().w(z(14)).flex_none().justify_center().child(first ? mark(t, first) : div().size(7).rounded(4).bg(c.rows.length ? t.ansi2 : t.input)))
-      .child(div().min_w(0).truncate().text_color(c.rows.length ? t.foreground : t.muted).child(c.branch ?? base(c.path)))
-      .child(h_flex().h(z(17)).px(5).flex_none().items_center().rounded(5).border_1().border_color(t.border).text_size(z(10.5)).text_color(t.dim).child(c.main ? T("main##checkout") : "worktree"))
-      .child(div().flex_1()).children(this.hovered === id ? [this.small(t, `new-at-${id}`, "plus", T`New thread in ${c.branch ?? base(c.path)}`, start)] : []);
-    return v_flex().w_full().flex_none().rounded(10).border_1().border_color(here ? t.border : "#00000000").when(here, el => el.bg(t.hover)).child(row).children(c.rows.map(r => this.leaving(r, this.thread(t, r, now, true))));
+      .child(div().min_w(0).truncate().text_color(c.rows.length ? t.foreground : t.muted).child(tag.name || c.branch || base(c.path)))
+      .child(h_flex().h(z(17)).px(5).flex_none().items_center().when(!this.glass, el => el.rounded(5).border_1().border_color(t.border)).text_size(z(this.glass ? 11.5 : 10.5)).text_color(t.dim).child(c.main ? T("main##checkout") : "worktree"))
+      .child(div().flex_1()).children(this.hovered === id ? [
+        ...(c.registered ? [this.small(t, "manage-" + id, "more", T("Manage worktree"), manage)] : []),
+        this.small(t, `new-at-${id}`, "plus", T`New thread in ${c.branch ?? base(c.path)}`, start)] : []);
+    // In Stillglass the thread owns the selection. Its parent stays on the sidebar surface.
+    return v_flex().w_full().flex_none()
+      .when(!this.glass, el => el.rounded(10).border_1().border_color(here ? t.border : "#00000000").when(here, box => box.bg(t.hover)))
+      .child(row).when(this.managing === c.path, el => el.child(this.treeActions(t, p.path, c, tag))).children(c.rows.map(r => this.leaving(r, this.thread(t, r, now, true))));
   }
 
   under(t, p, all, now) {
     const mine = all.filter(r => r.project === p.path), own = mine.filter(r => !r.under);
-    if (this.look.under === "trees") return checkouts(p.path, mine, dir => this.folders.at(dir)?.top, this.folders.checkouts(p.path)).map(c => this.checkout(t, p, c, now));
+    if (this.look.under === "trees") {
+      const known = this.folders.checkouts(p.path), labels = store.treeLabels();
+      const trees = checkouts(p.path, mine, dir => this.folders.at(dir)?.top, known);
+      const hidden = trees.filter(c => labels[c.path]?.archived && !c.rows.some(r => r.active || busy(r)));
+      const visible = this.archives === p.path ? trees : trees.filter(c => !hidden.includes(c));
+      const rows = visible.map(c => this.checkout(t, p, { ...c, registered: known?.trees?.some(x => x.path === c.path) }, now, labels[c.path]));
+      if (hidden.length) rows.push(action(t, "archives-" + p.path, this.archives === p.path ? T("Hide archive") : T("Show archive"), false, () => { this.archives = this.archives === p.path ? null : p.path; }));
+      return rows;
+    }
     // Everything open here stays in sight, however many there are.
     const live = own.filter(r => r.kind !== "past" || loudest(r) !== "idle" || r.pinned).length;
     const shown = Math.max(live, this.more.get(p.path) ?? (this.look.few || PAGE)), left = own.length - shown;
@@ -249,6 +305,7 @@ export class Sidebar {
   }
 
   render(t, cx) {
+    this.glass = glassOn();
     const L = store.look(), now = Date.now();
     // Another look of the same threads: nothing has come.
     this.seq = [];

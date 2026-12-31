@@ -83,7 +83,7 @@ export class Changes {
     this.names = new Rows(cx, "kit-changed", 80);
     this.engine = new Engine(cx, [], topic => { this.repo.event(topic); });
     this.place = new Place(this.engine);
-    this.repo = new Repo(this.engine, "changes", () => this.fetch());
+    this.repo = new Repo(this.engine, "changes", () => this.scope.id === "base" ? this.refreshScope() : this.fetch());
     this.scope = { id: "all" };
     this.focus = cx.focus_handle();
     this.asks = store.diffs.reader();
@@ -120,9 +120,17 @@ export class Changes {
     this.active = null;
     this.stamp++;
     if (scope.id === "all" || scope.id === "work") return this.fetch();
-    const mine = this.scope;
-    this.engine.call("git.commit", { root: this.repo.root, commit: scope.id }).then(files => { mine.files = files; }, e => { mine.error = wrong(e, T("Couldn't read the commit")).text; })
-      .then(() => { this.stamp++; if (this.scope === mine) this.fetch(); });
+    return this.refreshScope();
+  }
+  async refreshScope() {
+    const scope = this.scope, root = this.repo.root, request = this.request = {};
+    let files, error;
+    try { files = await this.engine.call("git.commit", { root, commit: scope.id }); }
+    catch (e) { error = wrong(e, scope.id === "base" ? T("Couldn't read the changes") : T("Couldn't read the commit")).text; }
+    if (this.scope !== scope || root !== this.repo.root || request !== this.request) return;
+    Object.assign(scope, { files, error });
+    this.stamp++;
+    return this.fetch();
   }
   /** Shows a file's diff from its top. */
   async go(cx, section, f) {
@@ -228,7 +236,7 @@ export class Changes {
     const cols = Math.max(20, Math.floor((room - gutter - 22) / char));
     this.geom = this.width ? [cols, line, room] : null;
     const items = this.geom ? this.items(cols, line, room) : [], list = names(all, store.tree(), this.closed);
-    const said = this.repo.error ?? this.engine.error ?? this.scope.error ?? (!data || !["all", "work"].includes(this.scope.id) && !this.scope.files ? T("Loading…") : !["all", "work"].includes(this.scope.id) ? T("No files changed in this commit") : T("Everything is committed. Earlier commits are in the \"All changes\" menu"));
+    const said = this.repo.error ?? this.engine.error ?? this.scope.error ?? (!data || !["all", "work"].includes(this.scope.id) && !this.scope.files ? T("Loading…") : !["all", "work"].includes(this.scope.id) ? this.scope.id === "base" ? T("No changes against the base") : T("No files changed in this commit") : T("Everything is committed. Earlier commits are in the \"All changes\" menu"));
     const now = chosen(all, this.active), one = !store.all() && now, diff = () => this.motion.box(`diff-${one ? keyOf(one.s.id, one.f) : "all"}`, this.view.render(items.map(x => x.h), i => this.item(t, items[i], i, { line, gutter, font }).flex_none()), x => x.flex().flex_col().flex_1().min_w(0).min_h(0));
     // Once for all rows: looking it up goes through every file.
     this.on = this.next ?? (now && keyOf(now.s.id, now.f));
@@ -264,8 +272,8 @@ export class Changes {
     const toggle = (key, glyph, label, on, run) => iconButton(t, key, glyph, label, (_e, cx) => { run(); cx.notify(); }).when(on, el => el.bg(t.selected).text_color(t.foreground));
     return h_flex().h(42).flex_none().pl(8).pr(10).gap(6).items_center()
       .child(h_flex().id("kit-scope").h(28).min_w(0).px(7).gap(6).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover))
-        .on_click(() => store.openMenu({ scope: { root: place.root, now: id, commits: (data?.commits ?? []).slice(0, 12).map(c => ({ id: c.id, title: c.title, at: c.at })) } }, 340))
-        .child(div().min_w(0).truncate().font_medium().child(id === "all" ? T("All changes") : id === "work" ? T("Not committed") : title ?? id.slice(0, 7)))
+        .on_click(() => store.openMenu({ scope: { root: place.root, now: id, base: data?.base, commits: (data?.commits ?? []).map(c => ({ id: c.id, title: c.title, at: c.at })) } }, 340))
+        .child(div().min_w(0).truncate().font_medium().child(id === "all" ? T("All changes") : id === "work" ? T("Not committed") : id === "base" ? T("Compare with base") : title ?? id.slice(0, 7)))
         .when(files.length > 0, el => el.child(div().flex_none().text_color(t.dim).child(String(files.length)))).child(icon("chevron-down", 12).text_color(t.dim)))
       .child(div().flex_1())
       .children([

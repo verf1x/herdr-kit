@@ -7,6 +7,7 @@ mod agent;
 mod attach;
 mod cache;
 mod catalog;
+mod orbit;
 mod chat;
 mod claude;
 mod codex;

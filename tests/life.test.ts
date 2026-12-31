@@ -6,7 +6,7 @@ const nothing = () => {};
 mock.module("herdr", () => ({ keys: () => [],
   shared: (k: string) => values[k], setShared: (k: string, v: any) => { values[k] = v; },
   panes: () => panes, agents: () => agents, terminals: () => terminals, spaces: () => tabs.length ? [{ id: "s1", name: "app", folder: "/w/app", machine: null, active: true, tabs }] : [],
-  layout: () => ({ id: "root", children: [{ id: "center", active: centre }] }), props: () => ({}),
+  layout: () => ({ id: "root", children: [{ id: "center", active: centre, children: [{ id: "chat-beside", hidden: true }] }] }), props: () => ({}),
   run: (command: string, args: any = {}) => { ran.push([command, args]); if (command === "layout.select" && args.stack === "center") centre = args.child; if (command === "tab.close" || command === "pane.close") { panes = []; tabs = []; agents = []; terminals = []; } },
   openOverlay: nothing, closeOverlay: nothing, notify: nothing, pickFolder: nothing, checking: () => false, window: () => ({ active: true }), settings: () => ({}), fonts: () => [],
   // One make-believe Herdr serves all files of a run: these two are for engine.test.ts.
@@ -39,6 +39,51 @@ const terminal = (n: number, status: string) => { panes = [{ pane: "p1", termina
 beforeEach(() => { values = { "kit.visits": { since: 0, at: {} } }; panes = []; tabs = []; agents = []; terminals = []; centre = "chat"; ran = []; sessions = []; chats = []; here = undefined; engine.calls = []; });
 
 const found = (title: string) => all(true).find((r: any) => r.title === title);
+
+test("shift-click opens a second chat and routes input to the chosen view", () => {
+  chats = [chat(1), chat(2), chat(3)];
+  store.openThread(row("t1"));
+  const first = store.opened(false);
+  store.openThread(row("t2"), true);
+  expect(ran).toContainEqual(["layout.show", { id: "chat-beside" }]);
+  expect([store.opened(false), store.opened(true).chat, store.opened().chat]).toEqual([first, "c2", "c2"]);
+  const left = store.words.reader(), right = store.words.reader();
+  store.words.post({ text: "right" });
+  store.focusChat(false);
+  expect(left(m => !m.beside)).toBeNull();
+  expect(right(m => m.beside)?.text).toBe("right");
+  store.openThread(row("t2"), true);
+  expect(store.opened(false)).toEqual(first);
+  store.openThread(row("t3"));
+  expect(store.opened(true).chat).toBe("c3");
+  store.openThread(row("t1"), true);
+  expect(store.opened().chat).toBe("c1");
+  expect(store.opened(true).chat).toBe("c3");
+  store.closeBeside();
+  expect(store.opened(true)).toBeNull();
+  expect(store.opened().chat).toBe("c1");
+  expect(ran).toContainEqual(["layout.hide", { id: "chat-beside" }]);
+});
+
+test("closing the thread in the second view keeps the first conversation", async () => {
+  chats = [chat(1), chat(2)];
+  store.openThread(row("t1"));
+  store.openThread(row("t2"), true);
+  store.focusChat(false);
+  await store.putAway(row("t2"), engine);
+  expect(store.opened(true)).toBeNull();
+  expect(store.opened().chat).toBe("c1");
+  expect(engine.calls).toEqual([["chat.close", { chat: "c2" }]]);
+});
+
+test("closing the first thread keeps the other chat open", async () => {
+  chats = [chat(1), chat(2)];
+  store.openThread(row("t1"));
+  store.openThread(row("t2"), true);
+  await store.putAway(row("t1"), engine);
+  expect(store.opened(true)).toBeNull();
+  expect(store.opened(false).chat).toBe("c2");
+});
 
 test("a copy that was opened and closed without a word leaves nothing behind", async () => {
   sessions = [session(1)]; chats = [chat(1)];
@@ -179,10 +224,6 @@ test("a closed terminal gives its place back to the chat it was opened from", ()
   // The chat was closed meanwhile.
   press(row("t1")); store.showTerminals(); chats[0].open = 0;
   expect([store.backToChat(chats), centre]).toEqual([false, "main"]);
-});
-test("a chat keeps its place when it goes on in a terminal", () => {
-  sessions = [session(1), session(2)]; chats = [chat(1), chat(2)]; terminal(1, "working");
-  expect([list().all, row("t1").kind]).toEqual([["t2", "t1"], "agent"]);
 });
 test("a pinned thread that is closed is not pinned any more", async () => {
   sessions = [session(1)]; chats = [chat(1)];

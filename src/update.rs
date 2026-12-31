@@ -260,6 +260,56 @@ fn backups(root: &Path) -> Result<Vec<PathBuf>> {
     v.reverse();
     Ok(v)
 }
+
+// Keep both ends of a palette change. Rollback must leave later edits (including
+// deletion), and a theme that the update never touched, in the person's hands.
+fn palette_path(app: &Path) -> PathBuf { app.join("themes/stillglass.json") }
+
+fn palette_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn palette_hash(bytes: Option<&[u8]>) -> Value {
+    use sha2::{Digest, Sha256};
+    bytes.map_or(Value::Null, |v| json!(format!("{:x}", Sha256::digest(v))))
+}
+
+fn snapshot_palette(backup: &Path, path: &Path) -> Result<()> {
+    if path.is_symlink() { return Ok(()) }
+    let dir = backup.join("palette");
+    fs::create_dir(&dir)?;
+    if let Some(bytes) = palette_bytes(path)? { cache::write(&dir.join("before"), bytes)?; }
+    Ok(())
+}
+
+fn finish_palette(backup: &Path, path: &Path) -> Result<()> {
+    let dir = backup.join("palette");
+    if !dir.is_dir() || path.is_symlink() { return Ok(()) }
+    let before = palette_bytes(&dir.join("before"))?;
+    let after = palette_bytes(path)?;
+    if before != after { save(&dir.join("after.json"), &palette_hash(after.as_deref()))?; }
+    Ok(())
+}
+
+fn restore_palette(backup: &Path, path: &Path) -> Result<()> {
+    let dir = backup.join("palette");
+    let after = dir.join("after.json");
+    // Older backups have no palette record.
+    if !after.is_file() || path.is_symlink() { return Ok(()) }
+    let current = palette_bytes(path)?;
+    if palette_hash(current.as_deref()) != read(&after)? { return Ok(()) }
+    if let Some(before) = palette_bytes(&dir.join("before"))? {
+        cache::write(path, before)?;
+    } else if current.is_some() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
 fn snapshot(root: &Path, s: &Value) -> Result<PathBuf> {
     let p = root.join(format!(
         "backup-{}",
@@ -270,13 +320,15 @@ fn snapshot(root: &Path, s: &Value) -> Result<PathBuf> {
         (setup::bin(), "engine"),
         (setup::app().join("mods/kit"), "mod"),
         (setup::app().join("layouts/kit.json"), "layout"),
+        (setup::glass_layout_file(&setup::app()), "glass-layout"),
         (setup::app().join("keys.json"), "keys"),
     ] {
-        if name == "keys" && !from.exists() {
+        if matches!(name, "keys" | "glass-layout") && !from.exists() {
             continue;
         }
         copy(&from, &p.join(name))?;
     }
+    snapshot_palette(&p, &palette_path(&setup::app()))?;
     save(&p.join("info.json"), &s["installed"])?;
     Ok(p)
 }
@@ -302,9 +354,17 @@ fn restore(p: &Path, keys: bool) -> Result<()> {
     }
     fs::remove_dir_all(old)?;
     cache::write(&app.join("layouts/kit.json"), fs::read(p.join("layout"))?)?;
+    let glass = setup::glass_layout_file(&app);
+    if p.join("glass-layout").exists() {
+        cache::write(&glass, fs::read(p.join("glass-layout"))?)?;
+    } else if glass.exists() {
+        setup::leave_layout(&[setup::GLASS_LAYOUT], "kit");
+        fs::remove_file(glass)?;
+    }
     if keys && p.join("keys").exists() {
         cache::write(&app.join("keys.json"), fs::read(p.join("keys"))?)?;
     }
+    restore_palette(p, &palette_path(&app))?;
     health()
 }
 struct Stage(PathBuf);
@@ -377,12 +437,15 @@ fn apply(root: &Path, s: &mut Value, rollback: bool, local: Option<&str>) -> Res
             .arg(target.join("mod")))
         .and_then(|_| health())
     };
+    let palette = palette_path(&setup::app());
+    let result = result.and(finish_palette(&previous, &palette));
     if let Err(e) = result {
         // A preflight rejection must never restart the existing daemon.
         if !rollback
             && fs::read(setup::bin())? == fs::read(previous.join("engine"))?
             && equal(&setup::app().join("mods/kit"), &previous.join("mod"))?
         {
+            restore_palette(&previous, &palette)?;
             return Err(e);
         }
         setup::idle().context("cannot safely restore while busy")?;
@@ -555,6 +618,49 @@ pub fn cli(args: Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rollback_restores_the_palette_and_preserves_later_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("theme.json");
+        fs::write(&path, "original bundle").unwrap();
+        snapshot_palette(tmp.path(), &path).unwrap();
+        fs::write(&path, "updated bundle").unwrap();
+        finish_palette(tmp.path(), &path).unwrap();
+        fs::write(&path, "my palette").unwrap();
+        restore_palette(tmp.path(), &path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"my palette");
+        fs::remove_file(&path).unwrap();
+        restore_palette(tmp.path(), &path).unwrap();
+        assert!(!path.exists());
+        fs::write(&path, "updated bundle").unwrap();
+        restore_palette(tmp.path(), &path).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"original bundle");
+    }
+
+    #[test]
+    fn rollback_removes_only_the_newly_installed_theme() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("theme.json");
+        snapshot_palette(tmp.path(), &path).unwrap();
+        fs::write(&path, "new palette").unwrap();
+        finish_palette(tmp.path(), &path).unwrap();
+        restore_palette(tmp.path(), &path).unwrap();
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_existing_custom_theme_survives_updates_and_older_backups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("theme.json");
+        fs::write(&path, "my palette").unwrap();
+        restore_palette(tmp.path(), &path).unwrap();
+        snapshot_palette(tmp.path(), &path).unwrap();
+        finish_palette(tmp.path(), &path).unwrap();
+        fs::write(&path, "my later changes").unwrap();
+        restore_palette(tmp.path(), &path).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"my later changes");
+    }
 
     fn args(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| s.to_string()).collect()

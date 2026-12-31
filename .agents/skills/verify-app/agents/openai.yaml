@@ -1,0 +1,3 @@
+interface:
+  display_name: "Verify app"
+  short_description: "Demonstrate the change through its public interface"

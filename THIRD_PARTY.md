@@ -56,3 +56,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Orbit
+
+The scene is adapted from [verf1x/orca-orbit](https://github.com/verf1x/orca-orbit/tree/7c5251fe56dbe5f6a56078bd3e938218da2eecea). Interface concept by [Mimo](https://x.com/aura_uniiiii/status/2138011674573472183). Moon and Earth Night textures by [Solar System Scope](https://www.solarsystemscope.com/textures/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), resized, converted to WebP and mapped onto procedurally lit spheres.

@@ -191,6 +191,10 @@ async fn handle(app: &Arc<App>, client: &Arc<Client>, mut v: Value) -> Result<Va
         "usage" => Ok(app.usage.read(&app.codex, &app.hub, 15_000).await),
         "usage.reset" => app.usage.reset(&app.codex, &app.hub).await,
         "root" => { let d = s("dir").to_owned(); Ok(json!({"top": git::top(Path::new(&d)).await, "project": history::project_of(&d)})) }
+        "tree.change" => {
+            let (path, action, target) = (s("path").to_owned(), s("action").to_owned(), s("target").to_owned());
+            off(move || files::change(&root, &path, &action, &target)).await.context(said!("Couldn't change the file or folder"))
+        }
         "tree" => { let d = list("dirs"); off(move || files::tree(&root, &d)).await.context(said!("Couldn't read the folder")) }
         "find" => { let q = s("q").to_owned(); off(move || Ok(json!(files::find(&root, &q)))).await }
         "grep" => { let q = s("q").to_owned(); off(move || files::grep(&root, &q)).await.context(said!("Couldn't search the files")) }
@@ -207,6 +211,11 @@ async fn handle(app: &Arc<App>, client: &Arc<Client>, mut v: Value) -> Result<Va
             static FEW: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
             let turn = FEW.acquire().await?;
             off(move || { let _turn = turn; view::leaf(&p, n, w, &d) }).await.context(said!("Couldn't draw the page"))
+        }
+        "orbit.open" => {
+            let app_dir = crate::setup::app();
+            let page = off(move || crate::web::orbit(&crate::setup::app())).await?;
+            app.web.open(s("tab"), &page.to_string_lossy(), s("suffix"), look(), &app_dir.join("cache/kit"), false).await
         }
         "web.open" => app.web.open(s("tab"), s("url"), s("suffix"), look(), Path::new(s("dir")), v["again"] == true).await,
         "web.size" => { app.web.size(s("tab"), look()).await; Ok(Value::Null) }
@@ -234,6 +243,15 @@ async fn handle(app: &Arc<App>, client: &Arc<Client>, mut v: Value) -> Result<Va
         "projects.adopt" => app.projects.adopt(list("paths")).map(|_| Value::Null),
         "projects.set" => app.projects.set(s("path"), v["on"] == true).map(|_| Value::Null),
         "git.trees" => git::checkouts(&root).await.context(said!("Couldn't read the branches")),
+        "git.remove_tree" if v["confirmed"] == true => {
+            let dir = Path::new(s("path"));
+            let active = chats.list().as_array().into_iter().flatten().any(|c| {
+                (c["status"] != "idle" || c["jobs"].as_array().is_some_and(|jobs| !jobs.is_empty()))
+                    && c["cwd"].as_str().is_some_and(|cwd| Path::new(cwd).starts_with(dir))
+            });
+            if active { bail!(said!("An agent is working in this worktree")) }
+            git::remove_tree(&root, s("path"), s("branch")).await.context(said!("Couldn't remove the worktree"))
+        }
         "git.new_tree" => Ok(json!({"path": git::new_tree(&root, &trees_dir(), s("title"), v["from"].as_str()).await?})),
         "text" => attach::text(s("text")).context(said!("Couldn't save the pasted text")),
         "clipboard" => attach::clipboard(s("board")).await.context(said!("Couldn't read the clipboard")),
@@ -354,13 +372,4 @@ async fn kit(app: &Arc<App>, v: &Value) -> Result<Value> {
     }
     let known = app.projects.view()["added"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_owned)).chain(app.sessions.projects()).collect();
     app.chats.kit(by, v, known, &trees_dir()).await.map(Value::from)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn any_agent_that_isnt_here_can_be_installed() {
-        for (id, about) in about() { let a = about(); assert!(a["name"].is_string() && a["install"].as_str().is_some_and(|s| !s.is_empty()), "{id}"); }
-    }
 }

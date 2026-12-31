@@ -4,6 +4,37 @@ English · [Русский](guide.ru.md)
 
 How to use herdr-kit once it is [installed](../README.md#install). The keys named here are those of a Mac; Linux and Windows have [their own](#keys).
 
+## bb-kit in Herdr
+
+Open the sliders beside search and choose **bb-kit**. Projects and worktrees are above the divider. Threads below it are grouped by status. Drag the divider to resize both lists. The button next to attachments switches between the main chat and its open child threads.
+
+Hover over a project and refresh to list empty worktrees too. The menu beside a checkout saves a local label or archives the row. **Show archive** brings hidden rows back into view. Removing a linked checkout requires confirmation. Local changes, ignored files and active agents block removal. The branch and conversation history remain.
+
+In this preset, the title bar keeps the chats you visit in each checkout. Drag tabs to reorder them. The cross hides a tab without stopping its agent. The undo arrow brings it back. The order lasts for this window.
+
+In **Files**, toggle **Hidden files** to include dotfiles. Right-click a tree entry to mention its full path in the draft or move it to a new path relative to the checkout. The destination folder must exist. Kit refuses to overwrite a file. Confirming deletion permanently removes a file or an empty folder.
+
+Choose **stillglass** in Herdr’s theme picker in dark mode. Setup updates the previous bundled palette and preserves your edits and current theme selection.
+
+With Codex selected, open **Orbit** beside the model while the agent is idle. Use the arrows or drag across the planet. The carousel shows the newest Luna, Terra, Sol and Astra in the available catalog and keeps other models separate. Click the center to see every version. Esc returns to the carousel, then to the draft. The circles set effort, the stars select an available faster speed and ∞ toggles rotation only. The regular menu still switches agents.
+
+Shift-click another chat in the sidebar to open it on the right with its own draft and scroll position. The × on the right closes that pane. Click a tab and press Alt + Shift + ← or → to move it.
+
+Click a child agent’s row in the parent chat to open its journal. Read messages, switch agents or stop the selected agent. The open journal times the latest turn. While messages load, it shows the time since the thread was created. Esc returns to the draft.
+
+For translucent panels run `herdr-app do layout.switch --name kit-stillglass`. Window background blur depends on your system. Run `herdr-app do layout.switch --name kit` to switch back.
+
+Under **Settings → Look → Stillglass** you can change two options.
+
+- **Reduce motion** – move the highlight directly to the selected tab. By default one light capsule slides between bb-kit tabs.
+- **Focus mode** – dim secondary controls as you type. They brighten after 2.8 seconds of inactivity, on hover or on Esc. The controls stay in place.
+
+Colors, dimensions and motion follow the [Stillglass specification](https://github.com/verf1x/design-library/tree/6ad3ef988d65670dc009203fc952bd170442b97c/skills/stillglass). Herdr renders the tabs with sharp labels and no optical refraction.
+
+The Orbit 3D scene uses the same Chromium-based browser as Kit previews. The scene and its textures load locally. A simpler picker is available if the browser cannot start.
+
+In **Changes**, open **All changes** to see up to 100 commits of this branch. When a base is available, **Compare with base** combines committed and local changes in a single diff, including untracked files.
+
 ## The first thread
 
 1. ⌘N, or the pencil above the list.

@@ -1,3 +1,4 @@
+import { glassOn } from "./glass.js";
 import { absolute } from "./platform.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
@@ -41,7 +42,7 @@ export class Menu {
     this.focus = cx.focus_handle();
     this.focus.focus();
     if (props().places) this.projects = this.known();
-    if (props().file || props().link) this.scroll = ScrollHandle.new();
+    if (props().file || props().link || props().scope) this.scroll = ScrollHandle.new();
     // Only comments need the engine here: what takes time the bar does, a closed menu can't.
     if (props().send) { this.engine = new Engine(cx, [], () => {}); cx.spawn(cx => this.recount(cx, store.waiting(props().send.root))); }
   }
@@ -125,6 +126,7 @@ export class Menu {
     if (view) {
       const pick = (s, label, glyph, more) => ({ ...item(view.now === s.id ? "check" : glyph, label, () => store.setScope(view.root, s)), ...more });
       return [pick({ id: "all" }, T("All changes"), "layers"), pick({ id: "work" }, T("Not committed"), "square-pen"),
+        ...(view.base ? [pick({ id: "base" }, T("Compare with base"), "git-branch", { about: view.base })] : []),
         ...view.commits.map((c, i) => pick(c, c.title, "git-branch", { separated: i === 0, about: ago(c.at, Date.now()) }))];
     }
     if (trees) return trees.list.map(w => item(w.path === trees.root ? "check" : "git-branch", `${w.branch ?? T("no branch")} · ${base(w.path)}`, () => store.setTree(trees.home, w.path)));
@@ -134,7 +136,12 @@ export class Menu {
         { glyph: "chevron-left", label: T("Back"), action: cx => this.back(cx) },
         ...this.apps.map((app, i) => ({ ...item("open", app.name, () => store.fileAction(this.target.browser ? "browser" : "with", this.target, app)), separated: !i, about: app.first ? T("Default") : "" })),
       ];
-      return (file ? fileActions(file, store.revealed()) : linkActions(link, props().selected)).map(x => {
+      const tree = file?.entry ? [
+        ...(store.chatShown() ? [item("comment", T("Mention in draft"), () => store.words.post({ text: "@" + JSON.stringify(file.path) }))] : []),
+        item("square-pen", T("Move or rename…"), () => store.files.post({ ...file, change: "move" })),
+        item("x", T("Delete permanently…"), () => store.files.post({ ...file, change: "delete" })),
+      ] : [];
+      return tree.concat((file ? fileActions(file, store.revealed()) : linkActions(link, props().selected)).map(x => {
         if (x.id === "follow") return item(x.glyph, x.label, () => store.openLink(file.link));
         if (["with", "choose-browser", "choose-link"].includes(x.id)) {
           const forApp = x.id === "choose-link" ? { url: leads(file.link).page } : x.id === "choose-browser" ? { ...file, browser: true } : target;
@@ -142,7 +149,7 @@ export class Menu {
         }
         const row = x.value != null ? item(x.glyph, x.label, cx => cx.write_to_clipboard(x.value)) : item(x.glyph, x.label, () => store.fileAction(x.id, target));
         return { ...row, separated: x.separated };
-      });
+      }));
     }
     return [
       ...fresh(project.path),
@@ -275,6 +282,8 @@ export class Search {
     this.input = InputState.new({ placeholder: T("Thread, project or ID") });
     this.input.on("change", (_e, cx) => { this.query = this.input.value().trim(); this.at = 0; this.dig(cx); cx.notify(); });
     this.input.on("submit", () => this.found?.[this.at]?.action());
+    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     if (!checking()) this.input.focus();
   }
   /** The list holds only the newest threads; the engine looks through all of them, however old. */
@@ -301,15 +310,16 @@ export class Search {
     ];
   }
   render(t) {
-    const found = this.found = this.results(), now = Date.now();
+    const found = this.found = this.results(), now = Date.now(), glass = glassOn();
     this.at = Math.min(this.at, Math.max(0, found.length - 1));
     return v_flex().id("kit-find").track_focus(this.focus).size_full().min_h(0).rounded(8).bg(t.popover).text_size(13).text_color(t.foreground)
       .on_key_down(keys(this, () => found))
-      .child(h_flex().h(46).flex_none().px(15).gap(10).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().h(46).flex_none().px(15).gap(10).items_center().border_b(1)
+        .border_color(glass && this.typing ? t.muted : t.border)
         .child(icon("search", 15).text_color(t.dim)).child(Input.new(this.input).flex_1().h(30).text_size(14).text_color(t.foreground)))
       .child(v_flex().id("kit-found").flex_1().min_h(0).p(6).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         .children(found.length ? found.map((x, i) => h_flex().id(x.id).h(34).px(9).gap(9).rounded(7).flex_none().items_center().cursor_pointer()
-          .when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).on_click(() => x.action())
+          .when(i === this.at, el => el.bg(t.selected)).when(!glass || i !== this.at, el => el.hover(s => s.bg(t.hover))).on_click(() => x.action())
           .child(x.project ? icon("folder", 14).text_color(t.muted) : programIcon(t, x.thread))
           .child(div().flex_1().min_w(0).truncate().child(x.project ? x.project.name : x.thread.title))
           .child(div().flex_none().max_w(220).truncate().text_size(11.5).text_color(t.dim)

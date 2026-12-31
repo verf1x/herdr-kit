@@ -17,6 +17,8 @@ import { Transfer } from "./transfer.js";
 import { Keys, Menu, Rename, SaveCopy, Search } from "./dialogs.js";
 import { heldKeys, watchHold } from "./keys.js";
 import { Give } from "./give.js";
+import { glassOn } from "./glass.js";
+import { glassRim } from "./glass-rim.js";
 
 import { Mobile } from "./mobile.js";
 import { Updates } from "./updates.js";
@@ -45,7 +47,9 @@ export default class Kit extends View {
     return this.meter.time("draw", () => this.draw(cx));
   }
   draw(cx) {
-    let el = this.part.render(theme(), cx).font_family(face()).on_modifiers_changed(watchHold);
+    const t = theme();
+    let el = this.part.render(t, cx).font_family(face()).on_modifiers_changed(watchHold);
+    if (this.overlay && glassOn()) el = glassRim(el.bg(t.popover).shadow_lg(), 12);
     // The chat has a context of its own.
     if (this.name !== "chat") el = el.key_context("KitPart");
     for (const k of this.held) el = el.on_action(`kit_key_${k}`, () => run(`kit.${k}`));

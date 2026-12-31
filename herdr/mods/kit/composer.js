@@ -1,5 +1,8 @@
 // The message field: text and attached files.
 import { div } from "gpui-kit";
+import { layoutOptions } from "herdr";
+import { glassOn } from "./glass.js";
+import { glassSurface } from "./glass-rim.js";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import bindings from "./bindings.js";
 import { bindTaken } from "./keys.js";
@@ -13,6 +16,8 @@ import * as store from "./store.js";
 import { icon, picture } from "./ui.js";
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+const QUIET_FOR = 2800;
+const concentrate = () => glassOn() && layoutOptions().concentration !== false;
 
 /** The field takes arrows and Enter before anyone; a binding around it comes first. Once per window. */
 export function bindKeys(cx) {
@@ -47,18 +52,23 @@ export class Composer {
     this.ta.set_auto_grow(host.rows ?? 1, 12);
     this.hints = new Hints(this.ta, host);
     this.was = "";
+    this.quietUntil = 0;
     this.ta.on("change", (_e, cx) => {
-      const v = this.ta.value(), cut = pasted(this.was, v);
+      const v = this.ta.value(), typed = v !== this.was, cut = pasted(this.was, v);
       if (cut) { this.set(v.slice(0, cut[0]) + v.slice(cut[1])); this.host.long(cx, v.slice(...cut)); }
       this.was = this.ta.value();
       if (this.was !== this.recalled) this.recalled = null;
-      this.host.changed(cx); this.hints.look(cx); cx.notify();
+      this.host.changed(cx); this.hints.look(cx);
+      if (this.hints.list) this.quietUntil = 0;
+      else if (typed && this.fieldFocused && !this.overControls && concentrate()) this.quieten(cx);
+      cx.notify();
     });
     this.ta.on("paste_other", (_e, cx) => host.paste(cx));
-    this.ta.on("focus", (_e, cx) => { host.focused(true); cx.notify(); });
-    this.ta.on("blur", (_e, cx) => { host.focused(false); cx.notify(); });
+    this.ta.on("focus", (_e, cx) => { this.fieldFocused = true; host.focused(true); cx.notify(); });
+    this.ta.on("blur", (_e, cx) => { this.fieldFocused = false; this.quietUntil = 0; host.focused(false); cx.notify(); });
     this.ta.on("submit", (e, cx) => {
       if (e.shift) return;
+      this.quietUntil = 0;
       const v = this.ta.value(), at = this.ta.selected_range().start, said = unbroken(v, at);
       if (said !== v) { this.ta.set_value(said); this.ta.set_selected_range({ start: at - 1, end: at - 1 }); }
       host.send(cx, e.secondary);
@@ -70,6 +80,19 @@ export class Composer {
   get text() { return this.ta.value().trim(); }
   get full() { return Boolean(this.text || this.files.length); }
   focus() { this.ta.focus(); }
+  /** One timer per typing burst, even when keys arrive faster than the redraws. */
+  quieten(cx) {
+    this.quietUntil = Date.now() + QUIET_FOR;
+    if (this.quietTimer) return;
+    this.quietTimer = true;
+    const wake = cx => {
+      const left = this.quietUntil - Date.now();
+      if (left > 0) { cx.timer.after(left, wake); return; }
+      this.quietUntil = 0; this.quietTimer = false;
+      if (this.fieldFocused && concentrate()) cx.notify();
+    };
+    cx.timer.after(QUIET_FOR, wake);
+  }
   /** Earlier messages come back into an empty field: ↑ an older one, ↓ a newer one. */
   recall(d) {
     const l = this.host.past(), n = (this.recalled == null ? -1 : this.nth) + d;
@@ -86,8 +109,8 @@ export class Composer {
     this.clear();
     if (rest || more.length) { this.set(rest); this.files = more; }
   }
-  clear() { this.was = ""; this.recalled = null; this.ta.set_value(""); this.files = []; this.hints.close(); }
-  release() { this.hints.release(); this.ta.release(); }
+  clear() { this.was = ""; this.recalled = null; this.quietUntil = 0; this.ta.set_value(""); this.files = []; this.hints.close(); }
+  release() { this.fieldFocused = false; this.quietUntil = 0; this.hints.release(); this.ta.release(); }
   attach(paths) {
     for (const path of paths ?? []) if (!this.files.some(f => f.path === path)) this.files.push({ path, name: base(path), image: IMAGE.test(path) });
     this.host.changed();
@@ -95,17 +118,36 @@ export class Composer {
 
   /** `left` and `right`: what stands in the row under the text. `chips`: more of them than the files. `note`: a line over the text. `button`: send or stop. */
   render(t, { width, left, right, chips = [], button, focused, note, motion }) {
+    const glass = glassOn();
     const act = (el, name, run) => el.on_action(name, (_e, cx) => { run(cx); cx.notify(); });
-    let field = this.hints.keys(div().id("kit-write").w_full().min_w(0), !this.ta.value() || this.recalled != null ? "KitRecall" : "KitWrite").child(Textarea.new(this.ta).w_full().px(15).pt(13).pb(5).text_size(14).line_height("21px").text_color(t.foreground));
-    field = act(field, "kit_escape", cx => this.host.escape(cx));
+    let field = this.hints.keys(div().id("kit-write").w_full().min_w(0), !this.ta.value() || this.recalled != null ? "KitRecall" : "KitWrite").child(Textarea.new(this.ta).w_full().px(glass ? 16 : 15).pt(13).pb(5).text_size(14).line_height("21px").text_color(t.foreground));
+    field = act(field, "kit_escape", cx => { this.quietUntil = 0; this.host.escape(cx); });
     field = act(field, "kit_recall_up", () => this.recall(1)); field = act(field, "kit_recall_down", () => this.recall(-1));
     const all = [...chips, ...this.files.map((f, i) => chip(t, `kit-file-${i}`, f, { engine: this.host.engine, open: () => store.openFile(null, f.path), menu: menuFor(f), drop: () => { this.files.splice(i, 1); this.host.changed(); } })).map((x, i) => motion.enter(`chip-${this.files[i].path}`, x, { place: x => x.flex_none() }))];
-    const card = v_flex().id("kit-card").w_full().rounded(16).border_1().border_color(focused ? t.input : t.border).bg(t.raised).shadow_sm()
+    const card = v_flex().id("kit-card").w_full();
+    const quiet = this.quietUntil > Date.now() && this.fieldFocused && concentrate();
+    // A split chat between both sidebars can be narrower than the command row.
+    const stacked = glass && width < 360;
+    const tools = glass
+      ? (stacked ? v_flex() : h_flex()).id("kit-compose-tools").w_full().px(9).pb(5).gap(4)
+        .when(!stacked, el => el.h(44).items_center()).on_hover((over, cx) => {
+        if (this.overControls === over) return;
+        this.overControls = over;
+        if (over) this.quietUntil = 0;
+        cx.notify();
+      }).child(h_flex().gap(4).items_center().opacity(quiet ? 0.43 : 1).children(left))
+        .child(h_flex().flex_1().min_w(0).gap(4).items_center().justify_end()
+          .when(stacked, el => el.flex_none().w_full().h(34))
+          .child(h_flex().min_w(0).gap(4).items_center().opacity(quiet ? 0.43 : 1).children(right)).child(button))
+      : h_flex().w_full().h(44).pl(8).pr(8).pb(4).gap(3).items_center().children(left).child(div().flex_1()).children(right).child(button);
+    const surface = glass ? glassSurface(card.shadow_md(), 20, { focused: this.fieldFocused || focused, shape: this.glassShape ??= {} })
+      : card.rounded(16).border_1().border_color(focused ? t.input : t.border).bg(t.raised).shadow_sm();
+    surface
       .on_click(() => this.focus())
       .children(note ? [motion.enter("note", note, { rise: 0 })] : [])
       .when(all.length > 0, el => el.child(h_flex().flex_wrap().gap(8).items_end().px(13).pt(13).children(all)))
       .child(field)
-      .child(h_flex().w_full().h(44).pl(8).pr(8).pb(4).gap(3).items_center().children(left).child(div().flex_1()).children(right).child(button));
-    return this.hints.over(t, "kit-composer", card, width, motion);
+      .child(tools);
+    return this.hints.over(t, "kit-composer", surface, width, motion);
   }
 }

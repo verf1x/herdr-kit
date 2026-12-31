@@ -1,4 +1,4 @@
-//! Git through the user's own `git`: what changed, diffs as ready-to-draw rows, and new checkouts. Nothing else here writes.
+//! Git through the user's own `git`: what changed, diffs as ready-to-draw rows, and checkout management.
 use crate::files;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -74,6 +74,7 @@ async fn head(root: &Path) -> String {
 async fn sides(root: &Path, scope: &str) -> Result<(String, Option<String>)> {
     Ok(match scope {
         "work" => (head(root).await, None),
+        "base" => (match base(root).await { Some(b) => b.0, None => head(root).await }, None),
         "branch" => (match base(root).await { Some(b) => b.0, None => head(root).await }, Some("HEAD".into())),
         id if !id.is_empty() && id.bytes().all(|c| c.is_ascii_hexdigit()) => {
             (git(root, &["rev-parse", "--verify", "-q", &format!("{id}^1")]).await.map_or(EMPTY.into(), |s| s.trim().to_owned()), Some(id.into()))
@@ -100,6 +101,22 @@ pub async fn checkouts(root: &Path) -> Result<Value> {
     let (list, branch, all) = tokio::join!(git(root, &["worktree", "list", "--porcelain"]), git(root, &["branch", "--show-current"]), git(root, &recent));
     let all = all.unwrap_or_default();
     Ok(json!({"trees": trees(&list?), "branch": branch.ok().map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()), "branches": all.lines().collect::<Vec<_>>()}))
+}
+
+/// Remove only a registered secondary checkout. Keep its branch and thread history.
+pub async fn remove_tree(root: &Path, path: &str, branch: &str) -> Result<Value> {
+    let list = trees(&git(root, &["worktree", "list", "--porcelain"]).await?);
+    let at = Path::new(path);
+    if !at.is_absolute() || branch.is_empty() || !list.iter().skip(1).any(|t| t["path"] == path && t["branch"] == branch)
+        || top(at).await.as_deref() != Some(path) {
+        bail!(said!("Select a linked worktree with a branch"))
+    }
+    let status = git(at, &["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored", "--ignore-submodules=none"]).await?;
+    if !status.is_empty() || git(at, &["ls-files", "-v", "-z"]).await?.split('\0').any(|s| !s.is_empty() && !s.starts_with("H ")) {
+        bail!(said!("The worktree has local, ignored or unchecked files"))
+    }
+    git(root, &["worktree", "remove", "--", path]).await?;
+    Ok(Value::Null)
 }
 
 /// A short Latin name out of a message, for a branch and a folder.
@@ -222,7 +239,7 @@ fn count(p: &Path) -> u64 {
 pub async fn changes(root: &Path) -> Result<Value> {
     let base = base(root).await;
     let range = base.as_ref().map_or("HEAD".to_owned(), |b| format!("{}..HEAD", b.0));
-    let log = ["log", "-n", "40", "-z", "--format=%H%x1f%ct%x1f%s", &range, "--"];
+    let log = ["log", "-n", "100", "-z", "--format=%H%x1f%ct%x1f%s", &range, "--"];
     let branch_files = async { if let Some(b) = &base { changed(root, (b.0.clone(), Some("HEAD".into()))).await } else { Ok(vec![]) } };
     let head = head(root).await;
     let (work, done, branch, list, log) = tokio::join!(
@@ -402,6 +419,27 @@ fn ends(patch: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn remove_only_a_clean_linked_checkout_and_keep_its_branch() {
+        let home = repo().await;
+        let root = home.path();
+        std::fs::write(root.join(".gitignore"), "private\n").unwrap();
+        git(root, &["add", ".gitignore"]).await.unwrap();
+        git(root, &["commit", "-qm", "base"]).await.unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let dir = other.path().join("site");
+        git(root, &["worktree", "add", "-b", "site", dir.to_str().unwrap()]).await.unwrap();
+        let path = top(&dir).await.unwrap();
+        assert!(remove_tree(root, &top(root).await.unwrap(), "main").await.is_err());
+        assert!(remove_tree(root, &path, "wrong").await.is_err());
+        std::fs::write(dir.join("private"), "local").unwrap();
+        assert!(remove_tree(root, &path, "site").await.is_err());
+        std::fs::remove_file(dir.join("private")).unwrap();
+        remove_tree(root, &path, "site").await.unwrap();
+        assert!(!dir.exists());
+        git(root, &["rev-parse", "--verify", "refs/heads/site"]).await.unwrap();
+    }
+
     async fn repo() -> tempfile::TempDir {
         let d = tempfile::tempdir().unwrap();
         for a in [&["init", "-q", "-b", "main"][..], &["config", "user.email", "t@t"], &["config", "user.name", "t"], &["config", "commit.gpgsign", "false"], &["config","core.autocrlf","false"], &["config", "core.hooksPath", "/dev/null"]] {
@@ -501,6 +539,8 @@ mod tests {
         // The branch's side is its last commit, not the file on disk.
         std::fs::write(w.join("b"), "2\n").unwrap();
         assert_eq!(diffs(w, "branch", &[("b".into(), false)]).await.unwrap()["b"]["rows"][1]["s"], "1");
+        assert_eq!(names(&commit(w, "base").await.unwrap()), vec!["b", "c"]);
+        assert_eq!(diffs(w, "base", &[("b".into(), false)]).await.unwrap()["b"]["rows"][1]["s"], "2");
         assert!(diffs(w, "--output=x", &[]).await.is_err());
     }
     #[tokio::test]

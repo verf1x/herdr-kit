@@ -1,5 +1,3 @@
 interface:
   display_name: "Setup"
-  short_description: "Configure a repo for the engineering skills"
-policy:
-  allow_implicit_invocation: false
+  short_description: "Set project rules for development and delivery"
