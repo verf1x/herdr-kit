@@ -126,14 +126,19 @@ export class Composer {
     const all = [...chips, ...this.files.map((f, i) => chip(t, `kit-file-${i}`, f, { engine: this.host.engine, open: () => store.openFile(null, f.path), menu: menuFor(f), drop: () => { this.files.splice(i, 1); this.host.changed(); } })).map((x, i) => motion.enter(`chip-${this.files[i].path}`, x, { place: x => x.flex_none() }))];
     const card = v_flex().id("kit-card").w_full();
     const quiet = this.quietUntil > Date.now() && this.fieldFocused && concentrate();
+    // A split chat between both sidebars can be narrower than the command row.
+    const stacked = glass && width < 360;
     const tools = glass
-      ? h_flex().id("kit-compose-tools").w_full().h(44).px(9).pb(5).gap(4).items_center().on_hover((over, cx) => {
+      ? (stacked ? v_flex() : h_flex()).id("kit-compose-tools").w_full().px(9).pb(5).gap(4)
+        .when(!stacked, el => el.h(44).items_center()).on_hover((over, cx) => {
         if (this.overControls === over) return;
         this.overControls = over;
         if (over) this.quietUntil = 0;
         cx.notify();
-      }).child(h_flex().gap(4).items_center().opacity(quiet ? 0.43 : 1).children(left)).child(div().flex_1())
-        .child(h_flex().min_w(0).gap(4).items_center().opacity(quiet ? 0.43 : 1).children(right)).child(button)
+      }).child(h_flex().gap(4).items_center().opacity(quiet ? 0.43 : 1).children(left))
+        .child(h_flex().flex_1().min_w(0).gap(4).items_center().justify_end()
+          .when(stacked, el => el.flex_none().w_full().h(34))
+          .child(h_flex().min_w(0).gap(4).items_center().opacity(quiet ? 0.43 : 1).children(right)).child(button))
       : h_flex().w_full().h(44).pl(8).pr(8).pb(4).gap(3).items_center().children(left).child(div().flex_1()).children(right).child(button);
     const surface = glass ? glassSurface(card.shadow_md(), 20, { focused: this.fieldFocused || focused, shape: this.glassShape ??= {} })
       : card.rounded(16).border_1().border_color(focused ? t.input : t.border).bg(t.raised).shadow_sm();
