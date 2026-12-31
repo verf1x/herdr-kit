@@ -5,6 +5,11 @@ use serde_json::{Map, Value, json};
 use std::{collections::HashSet, path::{Path, PathBuf}, process::Command, sync::LazyLock};
 
 const STILLGLASS: &[u8] = include_bytes!("stillglass.json");
+pub(crate) const GLASS_LAYOUT: &str = "kit-stillglass";
+
+pub(crate) fn glass_layout_file(app: &Path) -> PathBuf {
+    app.join("layouts").join(format!("{GLASS_LAYOUT}.json"))
+}
 
 fn stillglass(app: &Path, install: bool) -> Result<()> {
     use std::{fs, io::{ErrorKind, Write}};
@@ -51,6 +56,14 @@ fn herdr() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 fn read(p: &Path) -> Result<Value> { serde_json::from_str(&std::fs::read_to_string(p).with_context(|| format!("can't read {}", p.display()))?).with_context(|| format!("{} is not valid JSON", p.display())) }
+/// A closed window has nothing to switch; it falls back to a layout it finds.
+pub(crate) fn leave_layout(names: &[&str], to: &str) {
+    if let Some(h) = herdr() && Command::new(&h).arg("status").output().is_ok_and(|o| {
+        serde_json::from_slice::<Value>(&o.stdout).is_ok_and(|v| v["layout"].as_str().is_some_and(|name| names.contains(&name)))
+    }) {
+        let _ = Command::new(&h).args(["do", "layout.switch", "--name", to]).output();
+    }
+}
 /// Only a change is written: Herdr redraws its window for each.
 fn put(p: &Path, v: &Value) -> Result<()> {
     if read(p).is_ok_and(|was| was == *v) { return Ok(()) }
@@ -91,7 +104,11 @@ fn layout(mut root: Value, was: Option<Value>) -> Result<Value> {
     ]}));
     // The chat is an island like the panel beside it, and takes the terminals' place in the middle; which of them is up is a click like any other.
     let main = swap(&mut root, "sheet", "main", Value::Null)?;
-    let center = json!({"id": "center", "type": "stack", "active": "main", "children": [main, {"id": "chat", "type": "column", "corners": {"radii": [11, 11, 11, 11], "outside": "chrome"}, "children": [{"id": "chat-view", "type": "block", "content": view("chat")}]}]});
+    let chat_views = json!([
+        {"id": "chat-view", "type": "block", "content": view("chat")},
+        {"id": "chat-beside", "type": "block", "hidden": true, "content": {"mod": "kit", "props": {"view": "chat", "beside": true}}}
+    ]);
+    let center = json!({"id": "center", "type": "stack", "active": "main", "children": [main, {"id": "chat", "type": "row", "corners": {"radii": [11, 11, 11, 11], "outside": "chrome"}, "children": chat_views}]});
     *need(&mut root, "sheet")?["children"].as_array_mut().and_then(|l| l.iter_mut().find(|c| c.is_null())).context("no place for the chat")? = center;
     let all = root.as_object_mut().context("not a layout")?;
     all.shift_remove("preview");
@@ -112,6 +129,47 @@ fn layout(mut root: Value, was: Option<Value>) -> Result<Value> {
     Ok(root)
 }
 
+/// Window blur disables Herdr's terminal corner treatment, so it belongs to its own layout.
+fn glass_layout(mut root: Value) -> Result<Value> {
+    let panel_glass = json!({"gradient": ["#1d1d23d4", "#121215db"], "angle": 165});
+    let rim = json!({"width": 1, "color": "#ffffff1a"});
+    root["title"] = "Stillglass".into();
+    root["theme"] = json!({"light": "stillglass", "dark": "stillglass"});
+    root["window_blur"] = true.into();
+    root["background"] = "#00000070".into();
+    root["colors"] = json!({
+        "canvas": "#00000070", "chrome": "#00000000",
+        "raised": "#26262be8", "popover": "#202025f2",
+        "hover": "#ffffff10", "selected": "#d9d9dd26"
+    });
+
+    for (id, padding) in [("sidebar", 3), ("panel", 0)] {
+        let surface = need(&mut root, id)?;
+        surface["background"] = panel_glass.clone();
+        surface["border"] = rim.clone();
+        surface["radius"] = 13.into();
+        surface["shadow"] = "sm".into();
+        surface["padding"] = padding.into();
+        surface.as_object_mut().unwrap().shift_remove("corners");
+    }
+
+    need(&mut root, "sheet")?["background"] = "chrome".into();
+    let chat = need(&mut root, "chat")?;
+    chat["radius"] = 13.into();
+    chat["border"] = rim;
+    chat["colors"] = json!({"background": "#121316b8"});
+    chat.as_object_mut().unwrap().shift_remove("corners");
+
+    // Pane-gap choices from Herdr already patch the panel's background and corners.
+    // Keep the choices for the terminal area and let the glass panel keep its own paint.
+    if let Some(choices) = root["options"]["pane_gaps"].get_mut("set").and_then(Value::as_object_mut) {
+        for choice in choices.values_mut() {
+            if let Some(nodes) = choice.as_object_mut() { nodes.shift_remove("panel"); }
+        }
+    }
+    Ok(root)
+}
+
 /// The keys of the kit layout, from the table the window reads too. Those the person has set stay, and so does what they turned off with null.
 fn keys(mut all: Value, mac: bool) -> Result<Value> {
     let table = include_str!("../herdr/mods/kit/bindings.js").split_once("export default ").and_then(|(_, t)| serde_json::from_str::<Value>(t.trim().trim_end_matches(';')).ok()).context("bindings.js")?;
@@ -121,6 +179,13 @@ fn keys(mut all: Value, mac: bool) -> Result<Value> {
         // 0.1 put the keys of a Mac everywhere; elsewhere ⌘ is the key of the system.
         if !mac { place.retain(|k, v| !k.starts_with("cmd-") || !v.as_str().is_some_and(|v| v.starts_with("kit."))); }
         for (k, v) in keys.as_object().into_iter().flatten() { place.entry(k).or_insert_with(|| v.clone()); }
+    }
+    let layout_keys = l.get("layout:kit").cloned().unwrap_or_default();
+    let glass = l.entry(format!("layout:{GLASS_LAYOUT}")).or_insert_with(|| Map::new().into());
+    let glass = glass.as_object_mut().context("layout:kit-stillglass in keys.json is not an object")?;
+    if !mac { glass.retain(|k, v| !k.starts_with("cmd-") || !v.as_str().is_some_and(|v| v.starts_with("kit."))); }
+    for (k, v) in layout_keys.as_object().into_iter().flatten() {
+        glass.entry(k).or_insert_with(|| v.clone());
     }
     Ok(all)
 }
@@ -211,7 +276,13 @@ pub fn setup(from: &Path, now: bool) -> Result<()> {
     // All that can fail comes before the first change.
     let checked = Command::new(&herdr).arg("check").arg(if abroad() { windows::there(from)? } else { from.into() }).output()?;
     if !checked.status.success() { bail!("This Herdr doesn't take the mod:\n{}{}", String::from_utf8_lossy(&checked.stdout), String::from_utf8_lossy(&checked.stderr)) }
-    let layout = layout(read(&main)?, read(&kit).ok())?;
+    let main = read(&main)?;
+    let normal = layout(main.clone(), read(&kit).ok())?;
+    let glass_file = glass_layout_file(&app);
+    let glass = glass_layout(match read(&glass_file) {
+        Ok(was) => layout(main, Some(was))?,
+        Err(_) => normal.clone(),
+    })?;
     let file = app.join("keys.json");
     let keys = keys(if file.exists() { read(&file)? } else { json!({}) }, cfg!(target_os = "macos"))?;
     let new = std::fs::read(&me)?;
@@ -239,7 +310,8 @@ pub fn setup(from: &Path, now: bool) -> Result<()> {
     }
     mirror(from, &app.join("mods/kit"))?;
     stillglass(&app, true)?;
-    put(&kit, &layout)?;
+    put(&kit, &normal)?;
+    put(&glass_file, &glass)?;
     put(&file, &keys)?;
     println!("herdr-kit {1} is installed\n\nTurn it on:   {0} do layout.switch --name kit\nGo back:      {0} do layout.switch --name main\nLanguage:     ~/.local/bin/herdr-kitd lang en|ru|auto\nRemove:       ~/.local/bin/herdr-kitd remove", if abroad() { "herdr-app.exe" } else { "herdr-app" }, env!("CARGO_PKG_VERSION"));
     Ok(())
@@ -249,22 +321,21 @@ pub fn setup(from: &Path, now: bool) -> Result<()> {
 pub fn remove(all: bool, now: bool) -> Result<()> {
     quiet(now, "Removing the kit")?;
     let app = app();
-    // A closed window has nothing to switch; it falls back to a layout it finds.
-    if let Some(h) = herdr() && Command::new(&h).arg("status").output().is_ok_and(|o| serde_json::from_slice::<Value>(&o.stdout).is_ok_and(|v| v["layout"] == "kit")) {
-        let _ = Command::new(&h).args(["do", "layout.switch", "--name", "main"]).output();
-    }
+    leave_layout(&["kit", GLASS_LAYOUT], "main");
     let gone = |p: PathBuf| -> Result<()> {
         let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
         match r { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).with_context(|| format!("can't remove {}", p.display())), _ => Ok(()) }
     };
     stillglass(&app, false)?;
     gone(app.join("layouts/kit.json"))?;
+    gone(glass_layout_file(&app))?;
     // What Herdr remembers of the layout.
     gone(app.join("layouts/.state/kit.json"))?;
+    gone(app.join(format!("layouts/.state/{GLASS_LAYOUT}.json")))?;
     gone(app.join("mods/kit"))?;
     let file = app.join("keys.json");
     if let Ok(mut v) = read(&file) {
-        if let Some(l) = v.as_object_mut() { l.shift_remove("layout:kit"); l.shift_remove("mod:kit"); }
+        if let Some(l) = v.as_object_mut() { l.shift_remove("layout:kit"); l.shift_remove(&format!("layout:{GLASS_LAYOUT}")); l.shift_remove("mod:kit"); }
         put(&file, &v)?;
     }
     #[cfg(unix)] gone(bin())?;
@@ -306,11 +377,26 @@ mod tests {
         assert_eq!(std::fs::read_to_string(file).unwrap(), "custom");
     }
     #[test]
+    fn glass_layout_keeps_the_kit_structure_and_owns_its_paint() {
+        let mut normal = layout(main(), None).unwrap();
+        normal["options"]["pane_gaps"]["set"] = json!({"4": {"panel": {"background": "background"}, "main": {"gap": 4}}});
+        let mut glass = glass_layout(normal.clone()).unwrap();
+        assert!(normal.get("window_blur").is_none());
+        assert_eq!(glass["window_blur"], true);
+        assert_eq!(glass["theme"], json!({"light": "stillglass", "dark": "stillglass"}));
+        assert_eq!(glass["options"]["pane_gaps"]["set"]["4"], json!({"main": {"gap": 4}}));
+        assert_eq!(find(&mut normal, "chat").unwrap()["children"], find(&mut glass, "chat").unwrap()["children"]);
+    }
+    #[test]
     fn the_layout_is_herdrs_own_with_our_blocks() {
         let mut l = layout(main(), None).unwrap();
         assert_eq!(l["link_handlers"], json!(["kit", "files"]));
         assert!(l.get("preview").is_none() && l["options"].get("helpers").is_none());
         assert_eq!(find(&mut l, "center").unwrap()["children"][0]["id"], "main");
+        assert_eq!(find(&mut l, "chat").unwrap()["type"], "row");
+        let beside = find(&mut l, "chat-beside").unwrap();
+        assert_eq!(beside["hidden"], true);
+        assert_eq!(beside["content"]["props"], json!({"view":"chat","beside":true}));
         assert_eq!(find(&mut l, "list").unwrap()["content"]["props"]["view"], "list");
         assert!(find(&mut l, "sidebar-lists").is_none());
         // The window starts its terminals by the names of slots.js.
@@ -341,6 +427,7 @@ mod tests {
         let was = json!({"terminal": {"b": "1", "a": "2"}, "global": {}, "layout:kit": {"cmd-n": "mine", "cmd-t": null, "cmd-p": "kit.file", "ctrl-shift-n": null}});
         let now = keys(was.clone(), true).unwrap();
         assert_eq!((&now["layout:kit"]["cmd-n"], &now["layout:kit"]["cmd-t"], &now["layout:kit"]["cmd-j"]), (&json!("mine"), &Value::Null, &json!("kit.side")));
+        assert_eq!(now["layout:kit-stillglass"], now["layout:kit"]);
         // Away from a Mac the old ones of ours go.
         let l = keys(was, false).unwrap()["layout:kit"].clone();
         assert_eq!((&l["cmd-n"], l.get("cmd-t"), l.get("cmd-p"), &l["ctrl-shift-n"], &l["ctrl-shift-w"]), (&json!("mine"), Some(&Value::Null), None, &Value::Null, &json!("kit.end-tab")));

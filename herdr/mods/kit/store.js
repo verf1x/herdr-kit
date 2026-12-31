@@ -1,4 +1,5 @@
 import { nativeWindows, slash } from "./platform.js";
+import { glassOn } from "./glass.js";
 // Pins, the chosen project and the way from a click to an open thread.
 import { closeOverlay, openOverlay, agents, home, layout, notify, panes, pickFolder, props, run, setShared, shared, spaces, terminals } from "herdr";
 import { launch, revealed } from "./openers.js";
@@ -75,6 +76,13 @@ export async function putAway(r, engine) {
   if (r.kind !== "past") end(r);
   await shut(r, engine);
   if (r.blank) keepDraft(r.chat, null);
+  if (r.kind === "past" && isSameChat(opened(true), r)) { closeBeside(); return; }
+  if (r.kind === "past" && isSameChat(opened(false), r) && opened(true)) {
+    const remaining = opened(true);
+    closeBeside();
+    openChat(remaining, false);
+    return;
+  }
   // The person may have gone elsewhere while it was closing, or the bar has brought back the chat a terminal was opened from.
   if (!here || (r.kind === "past" ? opened().chat !== r.chat : chatShown() || backToChat(rest.chats()))) return;
   if (next) openThread(next); else openNew();
@@ -166,15 +174,41 @@ export async function askProject(folders) {
 export const threads = (sessions, folders, chats, every = false) =>
   buildThreads({ sessions, chats, every, opened: chatShown() ? opened() : null, agents: agents(), terminals: terminals(), panes: panes(), spaces: spaces(), pins: pinnedThreads(), projectOf: folders.project, visits: visits(), drafts: Object.keys(shared(DRAFTS) ?? {}) });
 
-// The centre: the open terminals, or a chat in their place. One chat view shows any of them.
+// The centre shows terminals or chat views. Each view owns its own engine subscription.
 const OPENED = "kit.open", DRAFT = "kit.draft", TASTE = "kit.taste";
+const BESIDE = "kit.open.beside", FOCUSED = "kit.open.focus";
+export const besideFocused = () => Boolean(shared(BESIDE) && shared(FOCUSED));
+export function focusChat(beside) {
+  if (besideFocused() !== beside && (!beside || shared(BESIDE))) {
+    setShared(FOCUSED, beside);
+    const project = opened(beside)?.project;
+    if (project) choose(project);
+  }
+}
 /** What the chat view shows: { new: true }, or { chat?, session?, fork?, before?, agent, cwd, project, title }. */
-export const opened = () => shared(OPENED) ?? { new: true };
+export const opened = (beside = besideFocused()) => beside ? shared(BESIDE) : shared(OPENED) ?? { new: true, at: 0 };
 export const chatShown = () => node("center")?.active === "chat";
 const centre = id => { if (node("center")?.active !== id) run("layout.select", { stack: "center", child: id }); };
-export function openChat(c) { setShared(OPENED, { ...c, at: Date.now() }); if (c.project) choose(c.project); centre("chat"); }
+const isSameChat = (a, b) => a && (a.chat && b.chat ? a.chat === b.chat : a.session && a.session === b.session && a.agent === b.agent);
+export function openChat(c, beside = besideFocused()) {
+  // A chat already on screen keeps its editor and scroll position.
+  if (isSameChat(opened(false), c)) beside = false;
+  else if (isSameChat(opened(true), c)) beside = true;
+  const prev = opened(beside), at = Math.max(Date.now(), Math.max(prev?.at ?? 0, prev?.back ?? 0) + 1);
+  setShared(beside ? BESIDE : OPENED, isSameChat(prev, c) ? { ...prev, back: at } : { ...c, at });
+  if (beside && node("chat-beside")?.hidden) run("layout.show", { id: "chat-beside" });
+  focusChat(beside);
+  if (c.project) choose(c.project);
+  centre("chat");
+}
 /** The same chat, better known: its id came from the engine. */
-export const knowChat = c => setShared(OPENED, { ...opened(), ...c });
+export const knowChat = (c, beside = besideFocused()) => setShared(beside ? BESIDE : OPENED, { ...opened(beside), ...c });
+export function closeBeside() {
+  focusChat(false);
+  setShared(BESIDE, null);
+  run("layout.hide", { id: "chat-beside" });
+  knowChat({ back: Date.now() }, false);
+}
 /** Whether a chat was on screen before the terminals. */
 let before = false;
 export const showTerminals = () => { before = chatShown(); centre("main"); };
@@ -191,8 +225,7 @@ export function openNew(d) {
   const project = d?.project ?? chosen();
   setDraft({ ...(project !== draft().project ? { tree: null } : {}), project, ...d });
   if (project) choose(project);
-  setShared(OPENED, { new: true, at: Date.now() });
-  centre("chat");
+  openChat({ new: true }, false);
 }
 /** Where a new chat goes; where.js reads it. */
 export const draft = () => shared(DRAFT) ?? { project: chosen(), tree: null };
@@ -238,23 +271,27 @@ export function startHere(argv = null) {
   if (tree) setDraft({ tree: null, from: null });
 }
 /** Comments of a folder go to the chat on screen: { root }. */
-export const said = box("kit.say");
+function chatMail(key) {
+  const send = box(key);
+  return { ...send, post: msg => send.post({ ...msg, beside: besideFocused(), visit: opened().at }) };
+}
+export const said = chatMail("kit.say");
 /** Words for the message field of the chat on screen, not sent: { text, first }. `first`: a command, it stands before what is written there. */
-export const words = box("kit.words");
+export const words = chatMail("kit.words");
 
 
-export function openThread(r) {
-  if (r.kind === "past") return openChat({ chat: r.chat, session: r.session, agent: r.agent, cwd: r.cwd, project: r.project, title: r.title, order: r.order });
+export function openThread(r, beside = besideFocused()) {
+  if (r.kind === "past") return openChat({ chat: r.chat, session: r.session, agent: r.agent, cwd: r.cwd, project: r.project, title: r.title, order: r.order }, beside && chatShown());
   showTerminals();
   run("pane.focus", { pane: r.pane });
 }
 /** One that is known by its chat: from a link in another thread, or the last closed one. `rows`: where it may stand in a terminal. */
-export function goTo(c, rows = []) { openThread(rows.find(r => r.chat === c.id) ?? { ...c, kind: "past", chat: c.id }); }
+export function goTo(c, rows = [], beside = besideFocused()) { openThread(rows.find(r => r.chat === c.id) ?? { ...c, kind: "past", chat: c.id }, beside); }
 /** Work given over to a new thread; it opens once it's there, if the person still looks at the old one: { from, at }. */
 export let handing = null;
 export const setHanding = h => { handing = h; };
 /** `before`: the copy ends before this message. `leg`: in whose part of the chat, when it had more agents than one. */
-export const openCopy = r => openChat({ fork: r.session, before: r.before, of: r.chat, leg: r.leg, agent: r.agent, cwd: r.cwd, project: r.project, title: r.title });
+export const openCopy = (r, beside = besideFocused()) => openChat({ fork: r.session, before: r.before, of: r.chat, leg: r.leg, agent: r.agent, cwd: r.cwd, project: r.project, title: r.title }, beside);
 
 export const dismiss = () => closeOverlay(props().overlay);
 export const say = (title, body, level = "warning") => notify({ title, body, level });
@@ -269,7 +306,7 @@ export const came = id => { overlay = id; };
 export const went = id => { if (overlay === id) { overlay = null; left = Date.now(); } };
 function open(spec) {
   try { if (overlay) closeOverlay(overlay); } catch {}
-  overlay = openOverlay({ mod: "kit", ...spec });
+  overlay = openOverlay({ mod: "kit", ...(glassOn() ? { frame: "none" } : {}), ...spec });
 }
 export const openMobile = () => open({ kind: "dialog", width: 436, height: 514, props: { view: "mobile" } });
 export const openUpdates = () => open({ kind: "dialog", width: 540, height: 442, props: { view: "updates" } });

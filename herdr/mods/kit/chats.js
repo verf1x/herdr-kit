@@ -25,6 +25,16 @@ export class Chats {
     const children = this.list.filter(c => c.parent === parent.id && c.open).sort((a, b) => a.open - b.open);
     return children.length ? [parent, ...children] : [];
   }
+  /** Journal entries survive archiving. The family menu still lists open threads. */
+  journal(id) {
+    const current = this.list.find(c => c.id === id);
+    if (!current) return [];
+    const parent = current.parent ? this.list.find(c => c.id === current.parent) : current;
+    if (!parent) return [];
+    const children = this.list.filter(c => c.parent === parent.id && (c.open || c.closed))
+      .sort((a, b) => (a.made || a.open || a.closed) - (b.made || b.open || b.closed));
+    return children.length ? [parent, ...children] : [];
+  }
   #same(a, b) { return a.id === b.id && this.shows.every(k => a[k] === b[k]); }
   /** `d`: all chats, or { one }. Tells whether anything a list shows is new, and whose status changed: [{ was, now }]. */
   hear(d) {

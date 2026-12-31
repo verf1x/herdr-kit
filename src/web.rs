@@ -291,6 +291,14 @@ impl Web {
             (l.session.clone(), if what == "files" { l.chooser.take() } else { None }, l.url.clone(), l.error.is_some())
         };
         match what {
+            "orbit" if id.starts_with("orbit-") => {
+                // Only send display data to the bundled page. Never run code supplied by the window.
+                let path = crate::setup::app().join("cache/kit/orbit.html");
+                if url.split('#').next() == Some(address(&path.to_string_lossy())?.as_str()) {
+                    let expression = format!("window.orbitUpdate?.({})", v["scene"]);
+                    b.put(&s, "Runtime.evaluate", json!({"expression": expression}));
+                }
+            }
             "reload" if failed => {
                 self.with(&s, |l, _| { l.loading = true; l.error = None; });
                 self.told(id);
@@ -578,6 +586,34 @@ fn embedded(dir: &Path, data: &str) -> Option<String> {
     bytes.hash(&mut h);
     let path = cache::made(dir, &format!("image-{:016x}.{ext}", h.finish()), || Ok(bytes)).ok()?;
     address(&path.to_string_lossy()).ok()
+}
+
+/// Local files have opaque origins in Chromium. Inline the four textures so
+/// Canvas can read their pixels without granting access to other files.
+pub fn orbit(root: &Path) -> Result<PathBuf> {
+    let source = root.join("mods/kit/orbit");
+    let template = std::fs::read_to_string(source.join("index.html"))?;
+    let mut textures = serde_json::Map::new();
+    for name in ["moon", "earth", "2", "3"] {
+        let bytes = std::fs::read(source.join(format!("{name}.webp")))?;
+        textures.insert(name.into(), Value::String(format!("data:image/webp;base64,{}", data_encoding::BASE64.encode(&bytes))));
+    }
+    let path = root.join("cache/kit/orbit.html");
+    cache::write(&path, template.replace("/*textures*/{}", &Value::Object(textures).to_string()))?;
+    Ok(path)
+}
+
+#[test]
+fn orbit_embeds_all_four_textures_for_canvas() {
+    let root = tempfile::tempdir().unwrap();
+    let dest = root.path().join("mods/kit/orbit");
+    std::fs::create_dir_all(&dest).unwrap();
+    for name in ["index.html", "moon.webp", "earth.webp", "2.webp", "3.webp"] {
+        std::fs::copy(Path::new("herdr/mods/kit/orbit").join(name), dest.join(name)).unwrap();
+    }
+    let page = std::fs::read_to_string(orbit(root.path()).unwrap()).unwrap();
+    assert_eq!(page.matches("data:image/webp;base64,UklGR").count(), 4);
+    assert!(page.contains("img-src data:"));
 }
 
 /// The address of a file.

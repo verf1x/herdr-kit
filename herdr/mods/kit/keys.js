@@ -5,6 +5,10 @@ import bindings from "./bindings.js";
 import { known } from "./known.js";
 import { T } from "./lang.js";
 import { guests } from "./store.js";
+import { glassOn, GLASS_LAYOUT } from "./glass.js";
+
+const KIT_SECTION = "layout:kit";
+const layoutSection = () => glassOn() ? `layout:${GLASS_LAYOUT}` : KIT_SECTION;
 
 export const mac = () => window()?.platform === "macos";
 const MAC = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" }, OTHER = { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Super" };
@@ -28,9 +32,9 @@ export function pressed(e, name) {
 export function byAction(list, onMac) {
   const out = {}, table = bindings[onMac ? "mac" : "other"];
   // One the person has moved elsewhere is no longer ours to name; the order is that of the table.
-  for (const section of ["layout:kit", "mod:kit"]) {
-    const has = new Map(list.filter(k => k.section === section).map(k => [k.keys, k.action])), order = Object.keys(table[section] ?? {});
-    for (const [k, action] of [...has].sort((a, b) => (order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99))) if (action.startsWith("kit.") && !out[action]?.includes(k)) (out[action] ??= []).push(k);
+  for (const [section, source] of [[layoutSection(), KIT_SECTION], ["mod:kit", "mod:kit"]]) {
+    const has = new Map(list.filter(k => k.section === section).map(k => [k.keys, k.action])), order = Object.keys(table[source] ?? {});
+    for (const [k, action] of [...has].sort((a, b) => (order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99))) if (action?.startsWith("kit.") && !out[action]?.includes(k)) (out[action] ??= []).push(k);
   }
   return out;
 }
@@ -40,16 +44,17 @@ const same = stroke => { const { mods, key } = parse(stroke, false); return [...
 /** Keys of ours that a field would keep: [{ keystroke, name }]. */
 export function taken(list, onMac) {
   const field = new Set(FIELD[onMac ? "mac" : "other"].map(same)), out = new Map();
-  for (const section of ["layout:kit", "mod:kit"]) for (const k of list) if (k.section === section && k.action?.startsWith("kit.") && field.has(same(k.keys))) out.set(same(k.keys), { keystroke: k.keys, name: k.action.slice(4) });
+  for (const section of [layoutSection(), "mod:kit"]) for (const k of list) if (k.section === section && k.action?.startsWith("kit.") && field.has(same(k.keys))) out.set(same(k.keys), { keystroke: k.keys, name: k.action.slice(4) });
   return [...out.values()];
 }
 export const heldKeys = () => taken(keys() ?? [], mac());
 /** They are bound once more, at the field itself: the last binding wins there. The contexts are those that stand right around a field: ">" means the nearest one. main.js hears them. */
 export const bindTaken = cx => { const l = heldKeys().flatMap(k => ["KitPart", "KitWrite", "KitRecall", "KitList", "KitFind"].map(c => ({ keystroke: k.keystroke, action: `kit_key_${k.name}`, context: `${c} > Input` }))); if (l.length) cx.bind_keys(l); };
-let read = null, at = 0;
+let read = null, at = 0, sectionSeen = null;
 /** Herdr reads its file for every question, and a tooltip is made at each drawing. */
 function mine() {
-  if (!read || Date.now() - at > 3000) { read = byAction(keys() ?? [], mac()); at = Date.now(); }
+  const section = layoutSection();
+  if (!read || sectionSeen !== section || Date.now() - at > 3000) { read = byAction(keys() ?? [], mac()); at = Date.now(); sectionSeen = section; }
   return read;
 }
 /** The key for something, "" when there is none. */

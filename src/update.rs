@@ -270,9 +270,10 @@ fn snapshot(root: &Path, s: &Value) -> Result<PathBuf> {
         (setup::bin(), "engine"),
         (setup::app().join("mods/kit"), "mod"),
         (setup::app().join("layouts/kit.json"), "layout"),
+        (setup::glass_layout_file(&setup::app()), "glass-layout"),
         (setup::app().join("keys.json"), "keys"),
     ] {
-        if name == "keys" && !from.exists() {
+        if matches!(name, "keys" | "glass-layout") && !from.exists() {
             continue;
         }
         copy(&from, &p.join(name))?;
@@ -302,6 +303,13 @@ fn restore(p: &Path, keys: bool) -> Result<()> {
     }
     fs::remove_dir_all(old)?;
     cache::write(&app.join("layouts/kit.json"), fs::read(p.join("layout"))?)?;
+    let glass = setup::glass_layout_file(&app);
+    if p.join("glass-layout").exists() {
+        cache::write(&glass, fs::read(p.join("glass-layout"))?)?;
+    } else if glass.exists() {
+        setup::leave_layout(&[setup::GLASS_LAYOUT], "kit");
+        fs::remove_file(glass)?;
+    }
     if keys && p.join("keys").exists() {
         cache::write(&app.join("keys.json"), fs::read(p.join("keys"))?)?;
     }

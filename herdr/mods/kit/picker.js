@@ -1,4 +1,5 @@
 // Who answers: the agent, its model, how hard it thinks and how fast. One menu for the message field and for whatever else starts a thread, so the two never drift apart.
+import { OrbitScene } from "./orbit-scene.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { checking, home } from "herdr";
@@ -35,6 +36,10 @@ export class Picker {
   /** Something may have been installed since. */
   recount(cx) { cx.spawn(async cx => { try { this.heard(await this.engine.call("catalog")); keep(kept().topics, "catalog", this.catalog); cx.notify(); } catch {} }); }
 
+  connectOrbit(cx) {
+    this.scene = new OrbitScene(cx, this.engine, () => this.menus.now === "orbit" && !this.versions);
+  }
+
   orbitKey(key, cx) {
     if (key === "escape") {
       if (this.versions) this.versions = false;
@@ -47,12 +52,12 @@ export class Picker {
   orbit(t, set, actual, choose, focus) {
     const { models, known, name, effort, speeds, speed, was } = this.now("codex", set, actual);
     const open = cx => {
-      this.versions = false; this.press = null;
+      this.versions = false; this.press = null; this.scene?.reset();
       this.opened(cx, "codex", known);
       focus.focus();
     };
     return this.menus.menu(t, "orbit", ["🪐"], {
-      about: "Orbit", width: 288, anchor: "bottom_right", opened: open,
+      about: "Orbit", width: 332, anchor: "bottom_right", opened: open,
       items: () => {
         const slots = this.catalog.codex?.orbit;
         const order = slots?.order ?? models.map(m => m.id);
@@ -60,6 +65,7 @@ export class Picker {
         const select = (cx, m) => { if (m && m !== known) choose(cx, suits(m, { effort, speed: was })); };
         this.step = (by, cx) => {
           if (!order.length) return;
+          this.direction = by;
           const start = index < 0 && by < 0 ? 0 : index;
           select(cx, models.find(m => m.id === order[(start + by + order.length) % order.length]));
           cx.notify();
@@ -80,6 +86,13 @@ export class Picker {
         };
         const row = () => h_flex().w_full().flex_none().items_center().justify_center().flex_wrap().gap(3).py(4);
         const efforts = known?.efforts ?? [];
+        const priority = speeds.find(s => /^(fast|priority)$/i.test(s.id) || /^fast$/i.test(s.name));
+        const full = this.scene?.panel({
+          name: known?.name || name, id: known?.id ?? "", index, order, planets: slots?.planets,
+          dir: this.direction ?? 1, efforts, effort, priority, fast: Boolean(priority && speed?.id === priority.id),
+          list: () => { this.versions = true; }, step: this.step, focus, choose,
+        });
+        if (full) return [full];
         return [
           row().child(chip("prev", "‹", false, cx => this.step(-1, cx)))
             .child(v_flex().id("kit-orbit-current").flex_1().min_w(0).h(115).rounded(10).items_center().justify_center().cursor_pointer()

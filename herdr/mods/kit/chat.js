@@ -1,7 +1,7 @@
 // The chat in the middle: a new one, or a conversation with an agent.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle, Scrollbar } from "gpui-base";
-import { checking, home, pickFiles, window } from "herdr";
+import { checking, home, pickFiles, props, window } from "herdr";
 import { fileTools, menuFor, pictureFile } from "./file-tools.js";
 import { imageView } from "./image-view.js";
 import { Chats } from "./chats.js";
@@ -18,6 +18,7 @@ import { ahead } from "./changes.js";
 import { missed } from "./mail.js";
 import { aheadTree } from "./files.js";
 import { Fresh } from "./fresh.js";
+import { JournalView } from "./journal-view.js";
 import { pressed, tip } from "./keys.js";
 import { point, T } from "./lang.js";
 import { down, Menus } from "./menus.js";
@@ -64,6 +65,7 @@ class Open extends Set {
 
 export class Chat {
   constructor(cx) {
+    this.besideView = Boolean(props()?.beside);
     this.sessions = []; this.chats = new Chats(); this.catalog = {};
     /** Good at any time, unlike the one a press brings. */
     this.cx = cx;
@@ -73,17 +75,20 @@ export class Chat {
     this.motion = new Motion();
     this.menus = new Menus(this.motion, () => this.now?.composer.focus());
     this.engine = new Engine(cx, ["chats", "catalog", "sessions"], (topic, d) => this.hear(topic, d));
+    this.journal = new JournalView(this, cx);
     this.folders = new Folders(this.engine);
     this.fresh = new Fresh(this);
-    this.focus = store.keyboard.feed = cx.focus_handle();
+    this.focus = cx.focus_handle();
+    if (!this.besideView) store.keyboard.feed = this.focus;
     this.said = store.said.reader(false); this.words = store.words.reader(false);
     if (!checking()) { bindKeys(cx); this.fresh.fields(); }
     this.picker = new Picker(this.engine, this.menus, d => this.hear("catalog", d));
+    if (!checking()) this.picker.connectOrbit(cx);
     this.rail = new Rail(this);
     this.query = InputState.new({ placeholder: T("Find in the chat") });
     if (checking()) { this.sample(cx); return; }
     this.query.on("change", (_e, cx) => this.search(cx));
-    for (const [e, on] of [["focus", true], ["blur", false]]) this.query.on(e, () => { store.keyboard.find = on; });
+    for (const [e, on] of [["focus", true], ["blur", false]]) this.query.on(e, () => { if (on) this.activate(); store.keyboard.find = on; });
     cx.timer.every(90, cx => this.watch(cx));
   }
 
@@ -95,12 +100,24 @@ export class Chat {
 
   page(cx, id, agent, cwd) {
     let p = this.pages.get(id);
-    if (p) return p;
+    if (p) {
+      // The chat may have been edited in the other view since this visit.
+      if (p !== this.now && !p.edit && !p.busy && !p.saveDraft) {
+        const draft = store.draftOf(id);
+        p.composer.set(draft?.text ?? "");
+        p.composer.files = draft?.files ?? [];
+      }
+      return p;
+    }
     // The conversation, and how it's shown here.
     p = Object.assign(new Conversation(), { id, agent, cwd, shown: TURNS, tail: 0, heights: new Map(), seats: new Map(), gone: [], ticks: 0, open: new Open(), set: new Map(), stick: true, scroll: ScrollHandle.new() });
     p.composer = new Composer(cx, {
       rows: id === "new" ? 2 : 1, placeholder: id === "new" ? T("Describe the task. @ for files, / for commands") : T("Message. / for commands"),
-      engine: this.engine, agent: () => upNext(p.state) ?? p.agent, focused: on => { store.keyboard.chat = on; if (on) known().typing = null; this.light(on); },
+      engine: this.engine, agent: () => upNext(p.state) ?? p.agent, focused: on => {
+        if (on) { this.activate(); known().typing = null; }
+        else p.saveDraft?.();
+        store.keyboard.chat = on; this.light(on);
+      },
       send: (cx, swift) => this.send(cx, p, swift), long: (cx, text) => this.long(cx, p, text), changed: cx => this.keep(cx, p),
       past: () => p.items.filter(i => i.kind === "user" && i.text && !letter(i.text)).map(i => i.text).reverse(),
       paste: cx => this.paste(cx, p), escape: cx => this.escape(cx, p),
@@ -113,6 +130,8 @@ export class Chat {
     return p;
   }
   get now() { return this.pages.get(this.at) ?? null; }
+  activate() { store.focusChat(this.besideView); store.keyboard.feed = this.focus; }
+  get activeView() { return store.besideFocused() === this.besideView; }
   /** The edge of the field tells who has the keyboard. A press or a menu takes it for a moment and gives it back: that isn't shown. */
   light(on) {
     const n = this.lights = (this.lights ?? 0) + 1;
@@ -137,8 +156,9 @@ export class Chat {
   }
   async follow(cx, o, wait) {
     if (this.want !== o.at) return;
+    this.journal.close(false);
     this.failed = null;
-    const mine = () => this.want === o.at, soon = cx.sleep(PATIENCE), keys = cx.sleep(40);
+    const mine = () => this.want === o.at && store.opened(this.besideView)?.at === o.at, soon = cx.sleep(PATIENCE), keys = cx.sleep(40);
     if (o.new) {
       const { project } = store.draft();
       this.page(cx, "new", store.lastAgent(), project);
@@ -155,7 +175,7 @@ export class Chat {
         // A copy just made here is known before the engine broadcasts its row.
         id = this.chats.heard && this.created !== o.chat && !this.chats.list.some(c => c.id === o.chat) ? null : o.chat ?? null;
         this.created = null;
-        if (!id && !o.session && !o.fork) { waiting = false; return store.openNew(); }
+        if (!id && !o.session && !o.fork) { waiting = false; return this.besideView ? store.closeBeside() : store.openNew(); }
         if (!id) {
           const known = o.session && this.chats.list.find(c => c.session === o.session);
           const r = known ? { chat: known.id } : await wait(this.engine.call("chat.new", { agent: o.agent, cwd: o.cwd, session: o.session, fork: o.fork, before: o.before, of: o.of, leg: o.leg, title: o.title, updated: 0, open: o.order }));
@@ -164,7 +184,7 @@ export class Chat {
           // What was written in it goes over to it.
           const said = o.chat && o.chat !== id ? store.draftOf(o.chat) : null;
           if (said) { store.keepDraft(id, said); store.keepDraft(o.chat, null); }
-          store.knowChat({ chat: id });
+          store.knowChat({ chat: id }, this.besideView);
         }
         const p = this.page(cx, id, o.agent, o.cwd);
         p.from = null;
@@ -186,7 +206,7 @@ export class Chat {
     }
     // The press that opened it gives the keyboard to what's under it; take it once that's over.
     await wait(keys);
-    if (mine() && store.chatShown()) this.now?.composer.focus();
+    if (mine() && this.activeView && store.chatShown()) this.now?.composer.focus();
     cx.notify();
   }
   /** The page that comes after the one on screen: followed and drawn already, not seen yet. */
@@ -233,6 +253,7 @@ export class Chat {
   land(id) {
     this.leave();
     this.at = id;
+    this.journal.sync();
     if (this.next === id) this.next = null;
     const p = this.now;
     this.landed = true;
@@ -269,15 +290,18 @@ export class Chat {
   }
 
   hear(topic, d) {
+    if (topic.startsWith("web:orbit-")) return this.picker.scene?.hear(topic, d) ?? false;
     // Lists of all threads come whenever any agent anywhere does something. On screen here is only whether this one is open elsewhere, and the names of projects.
     if (topic === "sessions") { const was = this.elsewhere(); this.sessions = d; this.folders.learn(d); return this.at === "new" || this.elsewhere() !== was; }
     else if (topic === "catalog") { this.catalog = this.picker.catalog = d ?? {}; this.learned?.clear(); }
     else if (topic === "chats") {
       const { shown } = this.chats.hear(d);
+      const journal = this.journal.sync();
       // The first thing a new link says: what was followed before has to be asked for again.
       const back = this.link !== this.engine.ws;
       if (back) {
         this.link = this.engine.ws; relinked();
+        this.journal.reconnect();
         if (unlinked(this.failed)) this.failed = null;
         // One the engine has forgotten is made again from what it was.
         if (this.at && this.at !== "new" && !this.chats.list.some(c => c.id === this.at)) this.want = null;
@@ -285,13 +309,15 @@ export class Chat {
         // The question about it may have gone with the old link.
         if (this.now && this.at !== "new" && this.now.branch === undefined) this.branch(this.now);
       }
-      return this.ofKids() || back || this.at === "new" && shown;
+      return this.ofKids() || journal || back || this.at === "new" && shown;
     } else if (topic.startsWith("chat:")) {
+      const journal = this.journal.hear(topic, d);
+      if (journal !== undefined) return journal;
       const p = this.pages.get(topic.slice(5));
       // One we left before it was opened: the request to follow it came last.
       if (!p || p !== this.now && p.id !== this.next) { this.unfollow(topic.slice(5)); return false; }
       // The agent shows something: beside its own conversation only, and the keyboard stays where it is.
-      if (d.show) { if (p === this.now && store.chatShown()) this.present(p, d.show); return false; }
+      if (d.show) { if (p === this.now && this.activeView && store.chatShown()) this.present(p, d.show); return false; }
       if (d.snapshot) {
         p.retry = p.loading?.before && d.snapshot.older && p.loading.before === d.snapshot.items[0]?.id ? "before" : null;
         p.loading = null;
@@ -320,7 +346,7 @@ export class Chat {
     const writes = store.keyboard.chat;
     store.openFile(null, path, { quiet: true, ...(line ? { a: line } : {}) });
     // A terminal that leaves the panel takes the keyboard from everybody.
-    if (writes) for (const ms of [40, 250]) this.cx.timer.after(ms, () => { if (this.now === p && store.chatShown() && !store.inChat()) p.composer.focus(); });
+    if (writes) for (const ms of [40, 250]) this.cx.timer.after(ms, () => { if (this.now === p && this.activeView && store.chatShown() && !store.inChat()) p.composer.focus(); });
   }
   /** Brings what the children of the threads here ask in line with the list; true when it's something else than before. */
   ofKids() {
@@ -556,10 +582,15 @@ export class Chat {
   }
   /** Stays at the end while new text comes, until the person scrolls up. */
   watch(cx) {
+    if (this.besideView && !store.opened(true)) {
+      if (this.want != null) { this.want = null; this.await(null); this.land(null); }
+      return;
+    }
     if (this.cuts.mend()) cx.notify();
     if (this.stale) { this.stale = false; cx.notify(); }
     const p = this.now;
     if (!p || window()?.visible === false || !store.chatShown()) return;
+    this.journal.tick(cx);
     // Each of them ends by a timer, and a call that was cut takes the timers it asked for with it.
     for (const k of ["framing", "paging", "checking"]) if (p[k] && Date.now() - p[k].at > STUCK) p[k] = null;
     // The call that lost a view may have been cut short before it asked for a drawing.
@@ -611,7 +642,8 @@ export class Chat {
   paste(cx, p) { cx.spawn(cx => this.guard(cx, async () => { p.composer.attach(await this.engine.call("clipboard")); })); }
   attach(cx, p) { cx.spawn(cx => this.guard(cx, async () => { p.composer.attach(await pickFiles({ prompt: T("Attach"), multiple: true })); p.composer.focus(); })); }
   escape(cx, p) {
-    if (this.big) this.big = null;
+    if (this.journal.open) this.journal.close();
+    else if (this.big) this.big = null;
     else if (this.found) this.unfind(p);
     else if (p.edit) this.unedit(cx, p);
     else if (["working", "blocked"].includes(p.state?.status)) this.stop(cx, p);
@@ -620,10 +652,15 @@ export class Chat {
 
   /** What is begun here outlives the app. */
   keep(cx, p) {
-    const n = p.kept = (p.kept ?? 0) + 1, save = () => { if (p.kept === n && !p.busy) store.keepDraft(p.id, p.edit ? null : p.composer.held); };
+    const save = () => {
+      if (p.saveDraft !== save || p.busy) return;
+      p.saveDraft = null;
+      store.keepDraft(p.id, p.edit ? null : p.composer.held);
+    };
+    p.saveDraft = save;
     if (cx) cx.timer.after(400, save); else save();
   }
-  flush() { for (const p of this.pages.values()) if (!p.edit && !p.busy) store.keepDraft(p.id, p.composer.held); }
+  flush() { for (const p of this.pages.values()) p.saveDraft?.(); }
   long(cx, p, text) { cx.spawn(cx => this.guard(cx, async () => { p.composer.attach(await this.engine.call("text", { text })); })); }
 
   // Work of the agent apart from its answer
@@ -767,7 +804,7 @@ export class Chat {
     else if (action === "context") this.menus.now = "ctx";
     else if (action === "usage") store.openLimits();
     else if (action === "resume") store.openSearch();
-    else if (action === "fork") store.openCopy(row);
+    else if (action === "fork") store.openCopy(row, this.besideView);
     else if (action === "rename" && !title) store.openRename(row);
     else if (action === "diff") store.showPanel("changes", true);
     else {
@@ -781,7 +818,7 @@ export class Chat {
           if (question) {
             copy = await wait(this.engine.call("chat.new", { of: p.id, fork: s.session, agent: p.agent, cwd: p.cwd, title: question.slice(0, 60), mode: s.mode, model: s.model, effort: s.effort }));
             await give(this.engine.once(cx, "chat.send", { chat: copy.chat, text: question, files: [] }));
-            if (this.now === p && store.chatShown()) { this.created = copy.chat; store.openChat(copy); }
+            if (this.now === p && this.activeView && store.chatShown()) { this.created = copy.chat; store.openChat(copy, this.besideView); }
           } else if (instructions) await give(this.engine.once(cx, "chat.send", { chat: p.id, text: "/compact " + instructions, files: [], later: true }));
           else if (title) await give(this.engine.call("chat.set", { chat: p.id, title }));
           else {
@@ -856,7 +893,7 @@ export class Chat {
     // A call was cut, nothing more would come of this message: the field is free for the next.
     let undo = () => {
       undo = () => {};
-      const { id, q } = to, made = p.id === "new" && id, there = !made || store.opened().chat === id;
+      const { id, q } = to, made = p.id === "new" && id, there = !made || store.opened(this.besideView)?.chat === id;
       p.busy = false;
       if (made) {
         q?.say(null);
@@ -931,8 +968,8 @@ export class Chat {
     if (p.composer.full) { q.composer.put(p.composer.held); p.composer.clear(); }
     // The field goes down from the middle to its place under the conversation.
     q.from = { at: Date.now(), rise: this.fresh.rise(this.height) };
-    store.openChat({ chat: r.chat, agent, cwd: r.cwd, project: r.project, title });
-    this.want = store.opened().at; this.await(null); this.at = r.chat;
+    store.openChat({ chat: r.chat, agent, cwd: r.cwd, project: r.project, title }, this.besideView);
+    this.want = store.opened(this.besideView).at; this.await(null); this.at = r.chat;
     this.branch(q);
   }
   /** `of`: the child that asks, if it isn't this thread; `list`: comments said with it; `back`: puts back what was said, if it doesn't get there. */
@@ -1011,18 +1048,25 @@ export class Chat {
     const { left, right } = store.sides(), was = this.sides;
     this.sides = { left, right };
     if (was && (!was.left !== !left || !was.right !== !right || was.right !== right && Date.now() - store.cameAt("fit") < 400)) this.motion.shift((right - was.right - left + was.left) / 2);
-    const o = store.opened();
-    if (o.back && o.back !== this.back) { this.back = o.back; if (o.at === this.want) cx.timer.after(40, () => { if (store.chatShown()) this.now?.composer.focus(); }); }
+    const o = store.opened(this.besideView);
+    if (!o) {
+      cx.timer.after(1, () => { if (!store.opened(true)) store.closeBeside(); });
+      return div();
+    }
+    if (o.back && o.back !== this.back) { this.back = o.back; if (o.at === this.want) cx.timer.after(40, () => { if (this.activeView && store.chatShown()) this.now?.composer.focus(); }); }
     if (o.at !== this.want && this.engine.ws && !checking()) {
       this.want = o.at;
       // A drawing can't make a field or a scroll, and a spawned task starts at once: wait till it's over.
       cx.spawn(async cx => { await cx.sleep(1); await this.guard(cx, () => this.turn(cx, o)); });
     }
-    const p = this.now, say = this.said();
+    const p = this.now;
+    const addressed = m => Boolean(m.beside) === this.besideView && (m.visit == null || m.visit === o.at)
+      && p && p.id === (o.new ? "new" : o.chat);
+    const say = this.said(addressed);
     if (p && p.id === "new") { p.agent = store.lastAgent(); p.cwd = folderOf(store.draft()); this.warm(cx, p); if (agentOf(p.agent).acp && !agentOf(p.agent).models) this.picker.offer(cx, p.agent); }
     // "Send" beside the code is about all of them, also those taken off here before.
     if (say && p) cx.spawn(async cx => { await cx.sleep(1); p.quiet(null); this.send(cx, p, false, say.root ?? null); });
-    const w = this.words(() => Boolean(p));
+    const w = this.words(addressed);
     if (w) cx.spawn(async cx => { await cx.sleep(1); if (w.first) { p.composer.set(w.text + p.composer.held.text); p.composer.focus(); this.again(); } else this.say(p, w.text); cx.notify(); });
     const copySelection = cx => {
       if (this.big) { cx.stop_propagation(); store.fileAction("image", pictureFile(this.big)); return; }
@@ -1033,16 +1077,18 @@ export class Chat {
     };
     // These local actions have no command outside Kit. An empty thread
     // consumes the key too, otherwise Herdr reports an unknown command.
-    const scrollKey = key => (_e, cx) => { this.navigate(cx, p, key); };
+    const scrollKey = key => (_e, cx) => { if (!this.journal.open) this.navigate(cx, p, key); };
     const root = measured(hearRight(v_flex().id("kit-chat")).size_full().min_h(0).relative().bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.focus)
       // A press on the text leaves the keyboard here: what is typed next still belongs in the field.
-      .key_context("KitChat").on_action("kit_find", (_e, cx) => { this.look(cx); cx.notify(); })
+      .on_mouse_down("left", () => this.activate())
+      .key_context("KitChat").on_action("kit_find", (_e, cx) => { if (!this.journal.open) { this.activate(); this.look(cx); cx.notify(); } })
       .on_action("kit_history_pageup", scrollKey("pageup")).on_action("kit_history_pagedown", scrollKey("pagedown"))
       .on_action("kit_history_first", scrollKey("first")).on_action("kit_history_last", scrollKey("last"))
-      .on_action("kit_prompts", (_e, cx) => this.rail.find(cx, p))
-      .on_action("kit_copy_selection", (_e, cx) => copySelection(cx))
+      .on_action("kit_prompts", (_e, cx) => { if (!this.journal.open) this.rail.find(cx, p); })
+      .on_action("kit_copy_selection", (_e, cx) => this.journal.open ? cx.propagate() : copySelection(cx))
       .on_key_down((e, cx) => {
         if (!p || !this.focus.is_focused()) return;
+        if (this.journal.open) { if (e.key === "escape") { this.journal.close(); cx.notify(); } cx.stop_propagation(); return; }
         if (this.menus.now === "orbit" && !p.working && !p.busy) {
           this.picker.orbitKey(e.key, cx);
           cx.stop_propagation(); cx.notify(); return;
@@ -1060,12 +1106,19 @@ export class Chat {
       }), (s, cx) => { const w = Math.floor(s.w), h = Math.floor(s.h); if (w !== this.width || h !== this.height) {
         if (p?.ready && !p.stick && !p.place && this.width !== undefined) this.remember(p);
         this.width = w; this.height = h; cx.notify(); } })
-      .on_drop((e, cx) => { if (p) { p.composer.attach(e.paths); p.composer.focus(); cx.notify(); } });
+      .on_drop((e, cx) => { if (p && !this.journal.open) { p.composer.attach(e.paths); p.composer.focus(); cx.notify(); } });
+    if (store.opened(true)) {
+      const title = p?.state?.title ?? o.title ?? T("New thread");
+      const bar = h_flex().h(32).w_full().px(9).gap(6).flex_none().items_center().border_b_1().border_color(t.border)
+        .child(div().min_w(0).flex_1().truncate().text_color(this.activeView ? t.foreground : t.dim).child(title));
+      if (this.besideView) bar.child(iconButton(t, "kit-close-beside", "x", T("Close split view"), () => store.closeBeside()));
+      root.child(bar);
+    }
     // The page that comes next is made ready where nobody sees it.
     const next = this.next && this.pages.get(this.next);
     if (next?.ready) root.child(this.feed(t, next)).child(v_flex().id("kit-behind").absolute().left(0).right(0).bottom(0).opacity(0).child(this.dock(t, next)));
     if (!p) return root.child(h_flex().size_full().items_center().justify_center().text_color(t.dim).child(this.failed ?? this.engine.error ?? (this.engine.ws ? "" : T("Connecting…"))));
-    return p.id === "new" ? root.child(this.motion.box("fresh", this.fresh.render(t, this.wide, { write: this.write(t, p), right: this.pickMode(t, p), said: this.failed ? this.trouble(t) : p.busy && store.draft().tree === "new" ? div().text_size(12.5).text_color(t.dim).child(T("Creating a worktree…")) : null }), x => this.motion.shifted(x.flex_1().min_h(0).w_full()))) : root.child(this.feed(t, p)).child(this.dock(t, p)).children(this.motion.presence("large", Boolean(this.big), () => this.large(t), { rise: 0, how: FADE, place: x => x.absolute().inset_0() }));
+    return p.id === "new" ? root.child(this.motion.box("fresh", this.fresh.render(t, this.wide, { write: this.write(t, p), right: this.pickMode(t, p), said: this.failed ? this.trouble(t) : p.busy && store.draft().tree === "new" ? div().text_size(12.5).text_color(t.dim).child(T("Creating a worktree…")) : null }), x => this.motion.shifted(x.flex_1().min_h(0).w_full()))) : root.child(this.feed(t, p)).child(this.dock(t, p)).children(this.motion.presence("large", Boolean(this.big), () => this.large(t), { rise: 0, how: FADE, place: x => x.absolute().inset_0() })).children(this.journal.render(t));
   }
   /** One picture over the whole chat. */
   large(t) {
@@ -1153,7 +1206,7 @@ export class Chat {
           about: T("Subagents"), width: 280, anchor: "bottom_left",
           items: () => family.map((c, i) => this.menus.item(t, "kit-family-" + c.id, c.id === p.id,
             i ? c.title || nameOf(c.agent) : T("Main agent"), null, () => {
-              if (p.id !== c.id) store.openChat({ chat: c.id, agent: c.agent, title: c.title, cwd: c.cwd, project: c.project, session: c.session });
+              if (p.id !== c.id) store.openChat({ chat: c.id, agent: c.agent, title: c.title, cwd: c.cwd, project: c.project, session: c.session }, this.besideView);
             }, mark(t, c.status === "idle" && c.going ? "waiting" : c.status), nameOf(c.agent))),
         })] : []),
         iconButton(t, "kit-attach", "plus", T("Attach files"), (_e, cx) => this.attach(cx, p), 16).size(28).rounded(8),
@@ -1217,7 +1270,7 @@ export class Chat {
       (more || lift && !lift.step) && pending("before"),
       ...(lift && !lift.step ? [div().absolute().top(0).left(0).opacity(0).child(column(part(before)))] : part(before)),
     ]).pt(PAD.top);
-    const body = column([...part(rest, true), p.past && !p.tail && pending("after"), !all.length && p.ready && div().py(40).text_center().text_color(t.dim).child(T("Write the first message"))]).pb(18);
+    const body = column([...part(rest, true), p.past && !p.tail && pending("after"), !all.length && p.ready && div().py(40).text_center().text_color(t.dim).child(T("Write the first message")), !p.past && !p.tail && this.journal.history(t, p)]).pb(18);
     const row = (part, el) => measured(h_flex().id(`kit-${part}-${p.id}`).w_full().flex_none().items_start().justify_center().child(up ? el.relative().top(lift.step === 1 ? -up : 0).transition("top", { duration: 1, easing: "linear" }) : el), ({ h }) => { p.tall[part] = h; });
     // The end stays right over the field while that grows and shrinks, by the layout alone: a scroll told from here comes a frame late.
     // So the conversation never gets lower than it was at its end: what doesn't fit any more is cut above.
@@ -1271,8 +1324,9 @@ export class Chat {
       this.motion.slot(`ask-${p.id}`, x && { ...x, asked: p.asked && { ...p.asked }, more: waits.length - 1 }, x => this.card(t, p, `${x.of?.id} ${x.ask.id} ${x.asked?.n}`, [x.of && this.whose(t, x), ...(x.asked ? this.question(t, p, x) : this.permission(t, p, x))]), 8),
       this.motion.slot(`failed-${p.id}`, this.failed && { said: this.failed, why: this.bad.why }, x => h_flex().px(8).child(this.trouble(t, x)), 8),
       this.motion.slot(`away-${p.id}`, away, away => h_flex().w_full().px(14).py(9).gap(10).items_center().rounded(12).border_1().border_color(t.border).child(div().flex_1().min_w(0).text_color(t.muted).child(T`The conversation is open in ${appName(away)}. Close it there to continue here`))
-        .child(action(t, "kit-away", T("Continue in a copy"), false, () => store.openCopy({ chat: p.id, session: p.state.session, agent: p.agent, cwd: p.cwd, project: p.state.project, title: p.state.title }))), 8),
+        .child(action(t, "kit-away", T("Continue in a copy"), false, () => store.openCopy({ chat: p.id, session: p.state.session, agent: p.agent, cwd: p.cwd, project: p.state.project, title: p.state.title }, this.besideView))), 8),
       going(t, p, this.acts(p), this.motion, this.menus, this.wide),
+      this.journal.activity(t, p),
       tray(t, p, this.acts(p), this.motion),
       p.from && Date.now() - p.from.at < 1000 ? this.motion.enter("write", this.write(t, p), { rise: p.from.rise, fade: false, how: GLIDE }) : this.motion.box("write", this.write(t, p)),
       h_flex().h(28).mt(-4).pl(9).gap(12).items_center().text_size(12).text_color(t.dim)
@@ -1285,12 +1339,12 @@ export class Chat {
   card(t, p, stamp, children) { return v_flex().id("kit-ask").w_full().rounded(16).border_1().border_color(t.input).bg(t.raised).child(this.motion.fit(`ask-${p.id}`, stamp, v_flex().w_full().px(14).py(12).gap(10).children(children.filter(Boolean)))); }
   /** A child asks: whose question it is. Its own words are said in it: the field here is for this thread. */
   whose(t, { of }) {
-    return h_flex().id("kit-ask-of").self_start().max_w_full().mb(-4).gap(5).items_center().text_size(12).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground)).on_click(() => store.goTo(of)).tooltip(T("Open the child thread"))
+    return h_flex().id("kit-ask-of").self_start().max_w_full().mb(-4).gap(5).items_center().text_size(12).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground)).on_click(() => store.goTo(of, [], this.besideView)).tooltip(T("Open the child thread"))
       .child(div().flex_none().child(T("A child thread asks:"))).child(div().min_w(0).truncate().text_color(t.muted).child(only(of.title) || T("New thread"))).child(icon("chevron-right", 12));
   }
   /** What to do when no button fits. */
   instead(t, p, of, text) {
-    return of ? h_flex().flex_1().min_w(0).child(div().id("kit-ask-words").min_w(0).truncate().text_size(12).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground)).on_click(() => store.goTo(of)).child(T("Answer in words in its thread")))
+    return of ? h_flex().flex_1().min_w(0).child(div().id("kit-ask-words").min_w(0).truncate().text_size(12).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground)).on_click(() => store.goTo(of, [], this.besideView)).child(T("Answer in words in its thread")))
       : div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(p.state.to ? "" : only(text));
   }
   permission(t, p, x) {

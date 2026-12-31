@@ -212,6 +212,11 @@ async fn handle(app: &Arc<App>, client: &Arc<Client>, mut v: Value) -> Result<Va
             let turn = FEW.acquire().await?;
             off(move || { let _turn = turn; view::leaf(&p, n, w, &d) }).await.context(said!("Couldn't draw the page"))
         }
+        "orbit.open" => {
+            let app_dir = crate::setup::app();
+            let page = off(move || crate::web::orbit(&crate::setup::app())).await?;
+            app.web.open(s("tab"), &page.to_string_lossy(), s("suffix"), look(), &app_dir.join("cache/kit"), false).await
+        }
         "web.open" => app.web.open(s("tab"), s("url"), s("suffix"), look(), Path::new(s("dir")), v["again"] == true).await,
         "web.size" => { app.web.size(s("tab"), look()).await; Ok(Value::Null) }
         "web.input" => { app.web.input(s("tab"), v["l"].as_array().map_or(&[][..], |l| l)).await; Ok(Value::Null) }

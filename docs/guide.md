@@ -18,6 +18,14 @@ Choose **stillglass** in Herdr's theme picker in dark mode. Setup adds the palet
 
 With Codex selected, open **Orbit** beside the model while the agent is idle. Use the arrows or drag across the planet. The carousel shows the newest Luna, Terra, Sol and Astra in the available catalog and keeps other models separate. Click the center to see every version. Esc returns to the carousel, then to the draft. The circles set effort, the stars select an available faster speed and ∞ toggles rotation only. The regular menu still switches agents.
 
+Shift-click another chat in the sidebar to open it on the right with its own draft and scroll position. The × on the right closes that pane. Click a tab and press Alt + Shift + ← or → to move it.
+
+Click a child agent’s row in the parent chat to open its journal. Read messages, switch agents or stop the selected agent. The timer starts when the child thread is created. Esc returns to the draft.
+
+For translucent panels run `herdr-app do layout.switch --name kit-stillglass`. Window background blur depends on your system. Run `herdr-app do layout.switch --name kit` to switch back.
+
+The Orbit 3D scene uses the same Chromium-based browser as Kit previews. The scene and its textures load locally. A simpler picker is available if the browser cannot start.
+
 In **Changes**, open **All changes** to see up to 100 commits of this branch. When a base is available, **Compare with base** combines committed and local changes in a single diff, including untracked files.
 
 ## The first thread

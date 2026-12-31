@@ -1,0 +1,331 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<style>body{margin:0;background:#08090d}
+.orbit{isolation:isolate;position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 70%,#101927,#08090d 76%);color:white;height:332px;border-radius:14px;font:14px system-ui;text-align:center;user-select:none;touch-action:pan-y}
+.orbit button{cursor:pointer;background:transparent;color:inherit;border:0;padding:0;border-radius:24px;font:inherit}
+.orbit button:disabled{opacity:.42;cursor:default}
+.orbit button:enabled:hover,.orbit button:focus-visible{background:#ffffff1a;outline:1px solid #ffffff50}
+.orbit .stars{position:absolute;inset:0;pointer-events:none;z-index:-1}
+.orbit .top{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;align-items:center;margin:10px}
+.orbit .fast{color:#a7adbd}
+.orbit .fast[aria-pressed=true]{color:#ffb6d5;background:#ff85bf18}
+.orbit .fast[aria-pressed=true] svg{filter:drop-shadow(0 0 5px #ff83bf99)}
+.orbit .fast:enabled:hover{color:#ffb6d5}
+.orbit .icon{height:36px;font-size:21px}
+.orbit .title{font-size:18px;color:#bcdfff;display:block}
+.orbit .name{display:block;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.orbit .space{position:relative;height:204px}
+.orbit canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1}
+.orbit button{display:grid;place-items:center;transition:background .18s,color .18s,transform .18s}
+.orbit button:focus-visible{outline:2px solid #a9d8ff;outline-offset:1px}
+.orbit button:enabled:active{transform:scale(.94)}
+.orbit .side{position:absolute;top:calc(50% - 13px);width:36px;height:36px;box-shadow:inset 0 0 0 1px #ffffff20;background:#0b0e19ad;color:#e3eaf3}
+.orbit .prev{left:9px}.orbit .next{right:9px}
+.orbit .bar{position:absolute;bottom:10px;left:14px;right:14px;display:flex;align-items:center;gap:12px}
+.orbit .levels{display:flex;justify-content:space-around;flex:1;min-width:0;align-items:center}
+.orbit .bar button{height:36px;width:36px;min-width:0;color:#ced7e4}
+.orbit .bar button svg{transition:transform .18s;max-width:100%}
+.orbit .bar button:enabled:hover svg{transform:scale(1.09)}
+.orbit .levels button[aria-pressed=true]{color:white;background:#ffffff16;box-shadow:inset 0 0 0 1px #ffffffa6,0 0 16px #a5cdff24}
+.orbit .bar .loop{position:relative;color:#121722;background:#f2f6ff;flex:none}
+.orbit .bar .loop:before{content:'';position:absolute;left:-9px;height:18px;width:1px;background:#ffffff38}
+.orbit .bar .loop:enabled:hover{background:#d7e8ff}
+.orbit .bar .loop[aria-pressed=true]{background:#148aff;color:white}
+@media(prefers-reduced-motion:reduce){.orbit button,.orbit .bar button svg{transition:none}}
+
+.orbit button.hot:enabled{background:#ffffff1a;outline:1px solid #ffffff50}
+.orbit .levels button.hot svg{transform:scale(1.09)}
+.orbit button.down{transform:scale(.94)}
+</style>
+<div class="orbit">
+<canvas width="800" height="680"></canvas>
+<div class="top">
+<button class="icon fast" id="fast"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1C13.6 8.2 15.8 10.4 23 12C15.8 13.6 13.6 15.8 12 23C10.4 15.8 8.2 13.6 1 12C8.2 10.4 10.4 8.2 12 1Z"/></svg></button>
+<button id="title"><span class="title"></span><span class="name"></span></button>
+<button class="icon" id="menu"></button>
+</div>
+<div class="space"><button id="prev" class="side prev"></button><button id="next" class="side next"></button></div>
+<div class="bar"><div class="levels"></div><button class="loop" id="loop"></button></div>
+</div>
+<script>
+// Adapted from verf1x/orca-orbit 7c5251f. The scene runs locally; Herdr owns input.
+const images=['moon','earth',2,3].map(n=>{
+ const img=new Image()
+ img.src=(/*textures*/{})[n]
+ return img
+})
+const tau=Math.PI*2
+function surface(w,h=w){
+ const c=document.createElement('canvas')
+ c.width=w;c.height=h
+ return c.getContext('2d')
+}
+function effortPower(i,count){
+ return i<0?.65:count<2?1:(i+.2)/(count-.8)
+}
+const shadowRadius=1.09
+const shadowOffset=p=>.20+1.98*p
+const lookup=[]
+function globe(id){
+ const g=surface(288),frame=g.createImageData(288,288),out=frame.data
+ let pixels
+ if(!lookup.length){
+  for(let i=0;i<288*288;i++){
+   let x=(i%288-143.5)/144,y=(Math.floor(i/288)-143.5)/144,z=Math.sqrt(1-x*x-y*y)
+   if(z>=0)lookup.push(i*4,Math.floor(256+Math.asin(y)*512/Math.PI)*1024,512+Math.atan2(x,z)*1024/tau,x,z,(1-z)**3)
+  }
+ }
+ return (t,p)=>{
+  if(!images[id].naturalWidth)return null
+  if(!pixels){
+   const src=surface(1024,512)
+   src.drawImage(images[id],0,0)
+   pixels=src.getImageData(0,0,1024,512).data
+  }
+
+  const center=shadowOffset(p),offset=id?65+t*12:t*3
+  for(let k=0;k<lookup.length;k+=6){
+   const i=lookup[k],j=(lookup[k+1]+((lookup[k+2]+offset)&1023))*4
+   const x=lookup[k+3],z=lookup[k+4],rim=lookup[k+5]
+   const d=1-z*z+center*center-2*x*center-shadowRadius*shadowRadius
+   const edge=Math.max(0,Math.min(1,.5+d*3.2))
+   const light=edge*edge*(3-2*edge)
+   const gain=id?.15+light*2.8:.06+light*1.35
+   out[i]=pixels[j]*gain+(id?3:2)+rim*(id?20:12)
+   out[i+1]=pixels[j+1]*gain+(id?6:3)+rim*(id?48:13)
+   out[i+2]=pixels[j+2]*gain+(id?13:5)+rim*(id?94:16)
+   out[i+3]=Math.min(255,z*z*18500)
+  }
+  g.putImageData(frame,0,0)
+  return g.canvas
+ }
+}
+// Project a rotating noise field onto the visible hemisphere. The red
+// channel holds granulation. The other channels advect hot and cool cells.
+function solarSurface(){
+ const disk=surface(288),frame=disk.createImageData(288,288),out=frame.data
+ const src=surface(1024,512)
+ src.drawImage(images[2],0,0,1024,512,0,0,1024,512)
+ const field=src.getImageData(0,0,1024,512).data
+ let last=-1,previous=-1
+ return (t,p)=>{
+  if(t===last&&previous===p)return disk.canvas
+  last=t;previous=p
+  const flowX=.026*Math.sin(t*1.17),flowY=.026*Math.cos(t*1.31)
+  const spin=t*10.4,drift=t*4.8,light=119+90*p
+  for(let k=0;k<lookup.length;k+=6){
+   const i=lookup[k],u=lookup[k+2]+spin,v=lookup[k+1],z=lookup[k+4]
+   const pos=lookup[k+2]+drift,blend=pos-Math.floor(pos)
+   const j=4*(v+(pos&1023)),next=4*(v+((pos+1)&1023))
+   const dx=field[j+1]*(1-blend)+field[next+1]*blend-128
+   const dy=field[j+2]*(1-blend)+field[next+2]*blend-128
+   const x=u+flowX*dx-flowY*dy,y=v/1024+flowY*dx+flowX*dy
+   const a=Math.floor(x),b=Math.floor(y),fx=x-a,fy=y-b
+   const row=(b&511)*4096,row2=((b+1)&511)*4096
+   const l=(a&1023)*4,r=((a+1)&1023)*4
+   const fine=(field[row+l]*(1-fx)+field[row+r]*fx)*(1-fy)+(field[row2+l]*(1-fx)+field[row2+r]*fx)*fy
+   const heat=(fine-125)*.47+(field[j]*(1-blend)+field[next]*blend-125)*.13
+   const yellow=light+heat-61*(1-z)**2
+   out[i]=Math.min(255,235+yellow*.22)
+   out[i+1]=Math.min(250,Math.max(58,yellow))
+   out[i+2]=Math.max(12,(yellow-90)*.55+p*p*31+Math.max(0,heat-25)*1.6)
+   out[i+3]=Math.min(255,z*z*18500)
+  }
+  disk.putImageData(frame,0,0)
+  return disk.canvas
+ }
+}
+
+// Each arch grows from two footpoints and fades back into the corona.
+const activeRegions=[-2.22,-2.03,-1.14,-.38,.54,.79,2.29,2.54,3.01]
+function prominences(g,t,p,fade){
+ g.save()
+ g.lineCap='round'
+ g.lineJoin='round'
+ for(let i=0;i<activeRegions.length;i++){
+  const phase=t*(1.55+.24*(i%4))+i*3.79
+  const life=.5+.5*Math.sin(phase)
+  const strength=fade*(.25+.75*life)*(.38+.62*p)
+  const h=7+(11+13*p)*life,w=5+(i%3)*3+life*3
+  const bend=5*Math.sin(phase*.82)
+  g.save()
+  g.rotate(activeRegions[i]+.032*Math.sin(.53*t+i))
+  g.translate(141,0)
+  for(let strand=0;strand<3;strand++){
+   g.beginPath()
+   for(let j=0;j<=22;j++){
+    const u=j/22,angle=Math.PI*u
+    const lift=Math.sin(angle)
+    const curl=Math.sin(7*angle-phase*2.7+strand)+.6*Math.sin(13*angle+phase*3)
+    const x=(h-2.8*strand)*lift+1.25*curl-1.6
+    const y=-w*Math.cos(angle)+lift*(bend+2*strand+1.35*Math.sin(6*angle+phase*1.8))
+    g.lineTo(x,y)
+   }
+   g.strokeStyle='#ff5a0e'
+   g.globalAlpha=strength*.16
+   g.lineWidth=9-strand*2
+   g.stroke()
+   g.strokeStyle='#ffac44'
+   g.globalAlpha=strength*(.65-.18*strand)
+   g.lineWidth=2.3-.45*strand
+   g.stroke()
+  }
+  g.restore()
+ }
+ g.restore()
+}
+function drawSun(g,img,t,p,scale,opacity,small,burst){
+ const radius=small?1:(.96+.34*p*p+.014*Math.sin(t*2.35)+.035*burst)
+ g.scale(radius,radius)
+ g.save()
+ g.globalCompositeOperation='lighter'
+ // The long rays and the short filaments drift at different angular speeds.
+ for(let i=0;i<2;i++){
+  g.save()
+  g.rotate(i?t*.059:-t*.037)
+  const size=676+Math.sin(t*2.1+i*3)*9+14*burst
+  g.globalAlpha=opacity*(.29+.27*p+.055*Math.sin(t*2.2+i*2.8)+burst*.06)
+  g.drawImage(images[2],512*i+10,522,492,492,-size/2,-size/2,size,size)
+  g.restore()
+ }
+ if(!small&&scale>.36){
+  prominences(g,t,p,opacity*Math.min(1,(scale-.36)*3))
+ }
+ g.restore()
+ g.globalAlpha=opacity
+ g.drawImage(img,-144,-144,288,288)
+}
+
+
+function animate(canvas,state){
+ const g=canvas.getContext('2d'),globes=[globe(0),globe(1)]
+ let sun,aspect=1
+ const resize=new ResizeObserver(([entry])=>{
+  const {width,height}=entry.contentRect
+  if(width&&height)aspect=800*height/(680*width)
+ })
+ resize.observe(canvas)
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+ let last=performance.now(),time=0,frame,shift=0,depth=state.power,mix=0,prev=state.id,burst=0
+ const stars=Array.from({length:220},()=>[Math.random()*800,Math.random()*680,Math.random(),Math.random()*tau])
+ function paint(now){
+  const dt=Math.max(0,Math.min(.05,(now-last)/1000))
+  last=now
+  if(!reduced)time+=dt
+  const ease=reduced?1:1-Math.exp(-dt*7)
+  if(prev!==state.id){shift+=state.dir;prev=state.id;burst=1}
+  if(Math.abs(depth-state.power)>.18)burst=Math.max(.55,burst)
+  shift+=(state.drag-shift)*(state.drag?1:ease)
+  depth+=(state.power-depth)*ease
+  mix+=(Number(state.loop)-mix)*ease
+  burst*=1-ease*.36
+  const t=time,p=depth+(1-depth)*mix
+  g.clearRect(0,0,800,680)
+  g.fillStyle='#d5e6ff'
+  for(const [x,y,z,a] of stars){
+   g.globalAlpha=(.4+.34*Math.sin(a+t*(.6+z)))*(.45+.55*z)
+   const r=.9+z*2
+   g.fillRect((x+1600+t*(2+z*8)+shift*z*65)%800,(y+680+t*z*4)%680,r,r)
+  }
+  g.globalAlpha=1
+  const seen=[]
+  function sprite(id){
+   if(seen[id])return seen[id]
+   if(id<2)return seen[id]=globes[id](t,p)
+   if(!images[id].naturalWidth)return null
+   if(id===3)return images[3]
+   sun??=solarSurface()
+   return seen[id]=sun(t,p)
+  }
+  function planet(id,x,y,scale,opacity,small){
+   if(opacity<.004)return
+   let img=sprite(id)
+   if(!img)return
+   g.save();g.translate(x,y);g.scale(scale,scale)
+   if(id===2){
+    g.scale(aspect,1)
+    drawSun(g,img,t,p,scale,opacity,small,burst)
+    g.restore()
+    return
+   }
+   g.scale(aspect,1)
+   g.globalAlpha=Math.min(1,opacity)
+   if(!small){
+    let halo=g.createRadialGradient(0,0,112,0,0,233+Math.sin(t*2)*8)
+    halo.addColorStop(0,['#97bdff','#2588ff','#ff790e','#bfa5ff'][id]);halo.addColorStop(1,'transparent')
+    g.globalAlpha*=.18+.36*p+.1*Math.sin(t*2)+burst*.23
+    g.fillStyle=halo;g.fillRect(-250,-250,500,500)
+    g.globalAlpha=opacity
+   }
+   if(id===3){g.rotate(.36);g.scale(1,.54);g.rotate(-t*.135);g.globalAlpha*=.33+.67*p}
+   const size=id<2?288:480
+   g.drawImage(img,-size/2,-size/2,size,size)
+   if(!small){
+    g.globalCompositeOperation='lighter'
+    for(let i=0;i<130;i++){
+     let a=i*2.4+t*(.08+i%7*.02),r=id===3?25+i*1.35:147+(i%23)*(.8+p*1.4)+burst*32
+     if(id===3)a=r*.028+i%2*Math.PI+Math.sin(i)*.45+t*.06
+     g.globalAlpha=opacity*(.12+p*.62)*(.5+.5*Math.sin(i*9+t*2))
+     g.fillStyle='#cedfff'
+     g.fillRect(r*Math.cos(a),r*Math.sin(a),2.6,2.6)
+    }
+   }
+   g.restore()
+  }
+  const cy=354+Math.sin(t*1.25)*5
+  for(let i=-2;i<=2;i++){
+   if(!state.many&&i)continue
+   let d=i+shift,r=Math.abs(d)
+   if(r>1.3)continue
+   planet(state.ids[i+2],400+385*d,cy,(1-.72*Math.min(1,r))*(1-.65*mix),(1-mix)*Math.min(1,(1.3-r)*3.3),false)
+  }
+  if(mix>.005)for(let i=0;i<32;i++){
+   let a=i*tau/32+t*.42+shift*1.8
+   planet(state.ids[2],400+304*Math.cos(a)*mix,cy+110*Math.sin(2*a)*mix,.106,mix*(.52+.46*Math.cos(a*2-t*2)),true)
+  }
+  frame=requestAnimationFrame(paint)
+ }
+ paint(last)
+ return ()=>{resize.disconnect();cancelAnimationFrame(frame)}
+}
+
+const $=s=>document.querySelector(s)
+function icon(path,size=20){
+ return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
+}
+$('#prev').innerHTML=icon('M15 6l-6 6 6 6')
+$('#next').innerHTML=icon('M9 6l6 6-6 6')
+$('#menu').innerHTML=icon('M4 6h16M4 12h16M4 18h16',18)
+$('#loop').innerHTML=icon('M12 12C9 8 8 7 6 7a5 5 0 0 0 0 10c4 0 8-10 12-10a5 5 0 0 1 0 10c-2 0-3-1-6-5',19)
+function eclipse(p){
+ const d=shadowOffset(p),r=shadowRadius,x=(1+d*d-r*r)/(2*d),y=Math.sqrt(Math.max(0,1-x*x))
+ const lit=d>=1+r?'<circle r="1" fill="currentColor"/>':`<path fill="currentColor" d="M ${x} ${y} A 1 1 0 ${x>0?1:0} 1 ${x} ${-y} A ${r} ${r} 0 0 0 ${x} ${y} Z"/>`
+ return `<svg width="22" height="22" viewBox="-1.25 -1.25 2.5 2.5"><circle r="1" fill="#242d3c" stroke="currentColor" stroke-opacity=".54" stroke-width=".085"/>${lit}</svg>`
+}
+const state={}
+let stop
+window.orbitUpdate=data=>{
+ Object.assign(state,data,{power:effortPower(data.preview??data.level,data.levels.length)})
+ $('.title').textContent=data.loop?data.loopTitle:data.levels[data.preview??data.level]||['Luna','Terra','Sol','Astra'][data.ids[2]]
+ $('.name').textContent=data.name+' ›'
+ $('#fast').disabled=!data.available
+ $('#fast').setAttribute('aria-pressed',String(data.fast))
+ $('#loop').setAttribute('aria-pressed',String(data.loop))
+ for(const node of document.querySelectorAll('.side'))node.style.display=data.many?'':'none'
+ const levels=$('.levels')
+ if(levels.childElementCount!==data.levels.length){
+  levels.replaceChildren(...data.levels.map((_,i)=>{
+   const b=document.createElement('button')
+   b.id='level'+i;b.innerHTML=eclipse(effortPower(i,data.levels.length));return b
+  }))
+ }
+ Array.from(levels.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===data.level)))
+ for(const b of document.querySelectorAll('button')){
+  b.classList.toggle('hot',b.id===data.hot)
+  b.classList.toggle('down',b.id===data.down)
+ }
+ stop??=animate($('canvas'),state)
+}
+window.orbitUpdate(JSON.parse(decodeURIComponent(location.hash.slice(1))))
+</script>

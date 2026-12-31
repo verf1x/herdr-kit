@@ -11,6 +11,8 @@ test("reorder, close and restore tabs only in their checkout", () => {
   tabs.show("shop", "b", chats);
   tabs.move(group, "b", "a");
   expect(group.ids).toEqual(["b", "a"]);
+  tabs.move(group, "b", undefined);
+  expect(group.ids).toEqual(["b", "a"]);
   expect(tabs.close(group, "b")).toBe("a");
   expect(chats[1].open).toBe(1);
   tabs.show("shop", group.closed.at(-1), chats);

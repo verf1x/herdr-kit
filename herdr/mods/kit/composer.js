@@ -1,5 +1,7 @@
 // The message field: text and attached files.
 import { div } from "gpui-kit";
+import { glassOn } from "./glass.js";
+import { glassRim } from "./glass-rim.js";
 import { h_flex, v_flex, Textarea, TextareaState } from "gpui-base";
 import bindings from "./bindings.js";
 import { bindTaken } from "./keys.js";
@@ -106,6 +108,6 @@ export class Composer {
       .when(all.length > 0, el => el.child(h_flex().flex_wrap().gap(8).items_end().px(13).pt(13).children(all)))
       .child(field)
       .child(h_flex().w_full().h(44).pl(8).pr(8).pb(4).gap(3).items_center().children(left).child(div().flex_1()).children(right).child(button));
-    return this.hints.over(t, "kit-composer", card, width, motion);
+    return this.hints.over(t, "kit-composer", glassOn() ? glassRim(card, 16, focused ? t.input : undefined) : card, width, motion);
   }
 }

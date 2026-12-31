@@ -178,7 +178,8 @@ export class Sidebar {
     const under = h_flex().min_w(0).gap(5).items_center().text_size(small).line_height(`${z(16)}px`).text_color(t.muted).children(place.flatMap((x, i) => i ? [div().flex_none().text_color(t.dim).child("·"), x] : [x]));
     const box = this.hover((row === "line" ? h_flex().items_center() : row === "two" ? h_flex().items_start() : v_flex()).id(`thread-${r.id}`).w_full().flex_none().rounded(row === "card" ? 10 : 8).cursor_pointer(), r.id)
       .when(r.active, el => el.bg(t.selected)).when(!r.active, el => el.hover(s => s.bg(t.hover)))
-      .on_click(() => store.openThread(r))
+      .when(r.kind === "past", el => el.tooltip(T("Shift-click to open beside this chat")))
+      .on_click(e => store.openThread(r, e.modifiers.shift || store.besideFocused()))
       .on_mouse_down("right", () => menu({ thread: r }));
     if (row === "line") return box.h(y(30)).pl(8 + dent).pr(8).gap(z(9)).children(lead ? [lead] : [])
       .child(h_flex().flex_1().min_w(0).gap(8).child(title).children(nested && !of || of?.project === r.project ? [] : [div().flex_1().min_w(z(36)).truncate().text_size(small).text_color(t.dim).child(whereOf(r))])).child(right);

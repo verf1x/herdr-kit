@@ -22,7 +22,7 @@ import { icon, iconButton, programIcon, spinner } from "./ui.js";
 /** The thread on screen and the two panels beside it, in place of a tab strip. */
 export class Bar {
   constructor(cx) {
-    this.sessions = []; this.chats = new Chats(); this.tabs = new ThreadTabs();
+    this.sessions = []; this.chats = new Chats(); this.tabs = new ThreadTabs(); this.tabFocus = cx.focus_handle();
     const call = (op, args) => this.engine.call(op, args);
     this.engine = new Engine(cx, ["sessions", "chats", "projects"], (topic, d) => {
       if (topic === "chats") return this.told(d);
@@ -275,13 +275,21 @@ export class Bar {
       cx.notify();
     };
     return h_flex().flex_1().min_w(0).items_center().gap(3)
-      .child(h_flex().id("kit-chat-tabs").flex_1().min_w(0).items_center().gap(3).overflow_x_scroll()
+      .child(h_flex().id("kit-chat-tabs").track_focus(this.tabFocus)
+        .on_key_down((e, cx) => {
+          const m = e.modifiers;
+          if (!m.alt || m.control || m.platform || !["left", "right"].includes(e.key)) return;
+          const i = group.ids.indexOf(this.tabKey);
+          if (i < 0) return;
+          this.tabs.move(group, this.tabKey, group.ids[i + (e.key === "left" ? -1 : 1)]);
+          cx.stop_propagation(); cx.notify();
+        }).flex_1().min_w(0).items_center().gap(3).overflow_x_scroll()
         .children(group.ids.map(id => {
           const chat = byId.get(id), on = current?.id === id, title = chat.title || T("New thread");
           return h_flex().id("kit-tab-" + id).h(28).max_w(175).flex_none().items_center().pl(7).gap(4).rounded(7)
             .text_color(on ? t.foreground : t.muted).when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
             .cursor_pointer().tooltip(title)
-            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.dragTab = id; })
+            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.dragTab = this.tabKey = id; this.tabFocus.focus(); })
             .on_mouse_move((e, cx) => {
               if (e.pressed_button !== "left") this.dragTab = null;
               if (this.dragTab && id !== this.dragTab) { this.tabs.move(group, this.dragTab, id); cx.notify(); }
@@ -292,7 +300,10 @@ export class Bar {
               const thread = rows.find(r => r.chat === id);
               if (thread) store.openMenu({ thread });
             })
-            .on_click(() => visit(id)).child(programIcon(t, chat, 12))
+            .on_click((_e, cx) => {
+              visit(id);
+              cx.timer.after(80, () => { if (store.opened()?.chat === id) this.tabFocus.focus(); });
+            }).child(programIcon(t, chat, 12))
             .child(div().min_w(0).truncate().child(title))
             .child(iconButton(t, "kit-tab-close-" + id, "x", T("Close tab"), (_e, cx) => close(id, cx), 11));
         })))

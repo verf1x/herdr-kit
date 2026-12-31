@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+- Orbit now uses the animated planets from Orca. Added a Stillglass layout, side-by-side chats on Shift-click, keyboard tab reordering and a child agent journal with a timer.
+
 - Add the bb-kit sidebar preset, child chat switcher, Orbit for Codex, the Stillglass palette and a combined Git diff against the branch base.
 - Show empty checkouts, local labels and an archive. Confirm removal of clean linked worktrees.
 - Keep chat tabs per checkout in the bb-kit preset. Add file mentions, a dotfile filter, move and confirmed deletion to the file tree.
