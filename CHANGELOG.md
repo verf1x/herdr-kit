@@ -7,6 +7,7 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 ## [Unreleased]
 
 - Add the bb-kit sidebar preset, child chat switcher, Orbit for Codex, the Stillglass palette and a combined Git diff against the branch base.
+- Show empty checkouts, local labels and an archive. Confirm removal of clean linked worktrees.
 - Keep chat tabs per checkout in the bb-kit preset. Add file mentions, a dotfile filter, move and confirmed deletion to the file tree.
 
 ### Changed

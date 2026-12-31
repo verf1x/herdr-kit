@@ -1,4 +1,8 @@
 {
+  "An agent is working in this worktree": "В этом ворктри работает агент",
+  "Select a linked worktree with a branch": "Выберите дополнительный ворктри с веткой",
+  "The worktree has local, ignored or unchecked files": "В ворктри есть изменения, игнорируемые файлы или файлы, которые Git не проверяет",
+  "Couldn't remove the worktree": "Не удалось удалить ворктри",
   "Couldn't change the file or folder": "Не удалось изменить файл или папку",
   "A reset is already being used": "Сброс уже выполняется",
   "Codex didn't say how the reset ended": "Codex не сообщил, чем закончился сброс",

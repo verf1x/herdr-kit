@@ -260,9 +260,10 @@ export class Bar {
   threadTabs(t, o, rows) {
     if (!o || lookId(store.look()) !== "bb-kit") return null;
     const current = this.chats.list.find(c => c.id === o.chat);
-    const folder = o.new ? folderOf(store.draft()) : current?.cwd;
+    const checkout = dir => dir && (this.folders.at(dir)?.top ?? dir);
+    const folder = checkout(o.new ? folderOf(store.draft()) : current?.cwd);
     if (!folder || !this.chats.heard || (!o.new && !current?.open)) return null;
-    const { group, byId } = this.tabs.show(folder, current?.id, this.chats.list);
+    const { group, byId } = this.tabs.show(folder, current?.id, this.chats.list, checkout);
     if (!group.ids.length && !group.closed.length) return null;
     const visit = id => { if (byId.has(id)) store.goTo(byId.get(id), rows); };
     const close = (id, cx) => {

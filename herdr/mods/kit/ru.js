@@ -1,5 +1,14 @@
 // Russian, by the English text in the code. Forms for 1, 2 and 5 are divided by "|"; "##" tells apart meanings that Russian says differently.
 export default {
+  "Worktree label": "Подпись ворктри",
+  "Could not remove worktree": "Не удалось удалить ворктри",
+  "Remove this checkout? The branch and threads will stay.": "Удалить ворктри? Ветка и треды сохранятся.",
+  "Restore worktree": "Из архива",
+  "Archive worktree": "В архив",
+  "Remove worktree": "Удалить ворктри",
+  "Manage worktree": "Управление ворктри",
+  "Hide archive": "Скрыть архив",
+  "Show archive": "Показать архив",
   "Close tab": "Закрыть вкладку",
   "Reopen tab": "Вернуть вкладку",
   "Hidden files": "Скрытые",

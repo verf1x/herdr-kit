@@ -30,6 +30,13 @@ export const look = () => {
 };
 export const setLook = l => setShared(LOOKED, { ...saved(), ...l, v: 2 });
 /** The share of the sidebar its upper part takes at most. */
+export const treeLabels = () => shared("kit.checkout.labels") ?? {};
+export function labelTree(path, value) {
+  const labels = { ...treeLabels() };
+  if (value.name || value.archived) labels[path] = value;
+  else delete labels[path];
+  setShared("kit.checkout.labels", labels);
+}
 export const share = () => shared(SHARE) ?? 0.5;
 export const setShare = n => setShared(SHARE, Math.round(n * 1000) / 1000);
 /** The one project that is unfolded, where only one can be; "" for none. */

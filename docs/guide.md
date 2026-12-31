@@ -8,6 +8,8 @@ How to use herdr-kit once it is [installed](../README.md#install). The keys name
 
 Open the sliders beside search and choose **bb-kit**. Projects and worktrees are above the divider. Threads below it are grouped by status. Drag the divider to resize both lists. The button next to attachments switches between the main chat and its open child threads.
 
+Hover over a project and refresh to list empty worktrees too. The menu beside a checkout saves a local label or archives the row. **Show archive** brings hidden rows back into view. Removing a linked checkout requires confirmation. Local changes, ignored files and active agents block removal. The branch and conversation history remain.
+
 In this preset, the title bar keeps the chats you visit in each checkout. Drag tabs to reorder them. The cross hides a tab without stopping its agent. The undo arrow brings it back. The order lasts for this window.
 
 In **Files**, toggle **Hidden files** to include dotfiles. Right-click a tree entry to mention its full path in the draft or move it to a new path relative to the checkout. The destination folder must exist. Kit refuses to overwrite a file. Confirming deletion permanently removes a file or an empty folder.

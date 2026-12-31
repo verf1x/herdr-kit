@@ -252,13 +252,14 @@ export function badges(own, rest) {
 }
 
 /**
- * The checkouts of a project that have something to show: the main one always, a worktree while a thread in it is open.
+ * The checkouts of a project that have something to show: registered checkouts and folders with threads.
  * `topOf(folder)`: the checkout a folder is in, null while nobody knows; `known`: { trees } of git, the main one first.
  */
 export function checkouts(path, rows, topOf, known) {
   const all = new Map();
   const at = top => { if (!all.has(top)) all.set(top, { path: top, main: top === path, branch: known?.trees?.find(x => x.path === top)?.branch ?? null, rows: [] }); return all.get(top); };
   at(path);
+  for (const tree of known?.trees ?? []) at(tree.path);
   for (const r of rows) at(topOf(r.cwd) ?? r.cwd ?? path).rows.push(r);
   for (const c of all.values()) c.branch ??= (c.rows.length ? c.rows : rows.filter(r => r.cwd === c.path)).find(r => r.branch)?.branch ?? null;
   return [...all.values()];

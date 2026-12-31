@@ -1,4 +1,4 @@
-//! Git through the user's own `git`: what changed, diffs as ready-to-draw rows, and new checkouts. Nothing else here writes.
+//! Git through the user's own `git`: what changed, diffs as ready-to-draw rows, and checkout management.
 use crate::files;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -101,6 +101,22 @@ pub async fn checkouts(root: &Path) -> Result<Value> {
     let (list, branch, all) = tokio::join!(git(root, &["worktree", "list", "--porcelain"]), git(root, &["branch", "--show-current"]), git(root, &recent));
     let all = all.unwrap_or_default();
     Ok(json!({"trees": trees(&list?), "branch": branch.ok().map(|b| b.trim().to_owned()).filter(|b| !b.is_empty()), "branches": all.lines().collect::<Vec<_>>()}))
+}
+
+/// Remove only a registered secondary checkout. Keep its branch and thread history.
+pub async fn remove_tree(root: &Path, path: &str, branch: &str) -> Result<Value> {
+    let list = trees(&git(root, &["worktree", "list", "--porcelain"]).await?);
+    let at = Path::new(path);
+    if !at.is_absolute() || branch.is_empty() || !list.iter().skip(1).any(|t| t["path"] == path && t["branch"] == branch)
+        || top(at).await.as_deref() != Some(path) {
+        bail!(said!("Select a linked worktree with a branch"))
+    }
+    let status = git(at, &["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--ignored", "--ignore-submodules=none"]).await?;
+    if !status.is_empty() || git(at, &["ls-files", "-v", "-z"]).await?.split('\0').any(|s| !s.is_empty() && !s.starts_with("H ")) {
+        bail!(said!("The worktree has local, ignored or unchecked files"))
+    }
+    git(root, &["worktree", "remove", "--", path]).await?;
+    Ok(Value::Null)
 }
 
 /// A short Latin name out of a message, for a branch and a folder.
@@ -403,6 +419,27 @@ fn ends(patch: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn remove_only_a_clean_linked_checkout_and_keep_its_branch() {
+        let home = repo().await;
+        let root = home.path();
+        std::fs::write(root.join(".gitignore"), "private\n").unwrap();
+        git(root, &["add", ".gitignore"]).await.unwrap();
+        git(root, &["commit", "-qm", "base"]).await.unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let dir = other.path().join("site");
+        git(root, &["worktree", "add", "-b", "site", dir.to_str().unwrap()]).await.unwrap();
+        let path = top(&dir).await.unwrap();
+        assert!(remove_tree(root, &top(root).await.unwrap(), "main").await.is_err());
+        assert!(remove_tree(root, &path, "wrong").await.is_err());
+        std::fs::write(dir.join("private"), "local").unwrap();
+        assert!(remove_tree(root, &path, "site").await.is_err());
+        std::fs::remove_file(dir.join("private")).unwrap();
+        remove_tree(root, &path, "site").await.unwrap();
+        assert!(!dir.exists());
+        git(root, &["rev-parse", "--verify", "refs/heads/site"]).await.unwrap();
+    }
+
     async fn repo() -> tempfile::TempDir {
         let d = tempfile::tempdir().unwrap();
         for a in [&["init", "-q", "-b", "main"][..], &["config", "user.email", "t@t"], &["config", "user.name", "t"], &["config", "commit.gpgsign", "false"], &["config","core.autocrlf","false"], &["config", "core.hooksPath", "/dev/null"]] {

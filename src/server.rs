@@ -238,6 +238,15 @@ async fn handle(app: &Arc<App>, client: &Arc<Client>, mut v: Value) -> Result<Va
         "projects.adopt" => app.projects.adopt(list("paths")).map(|_| Value::Null),
         "projects.set" => app.projects.set(s("path"), v["on"] == true).map(|_| Value::Null),
         "git.trees" => git::checkouts(&root).await.context(said!("Couldn't read the branches")),
+        "git.remove_tree" if v["confirmed"] == true => {
+            let dir = Path::new(s("path"));
+            let active = chats.list().as_array().into_iter().flatten().any(|c| {
+                (c["status"] != "idle" || c["jobs"].as_array().is_some_and(|jobs| !jobs.is_empty()))
+                    && c["cwd"].as_str().is_some_and(|cwd| Path::new(cwd).starts_with(dir))
+            });
+            if active { bail!(said!("An agent is working in this worktree")) }
+            git::remove_tree(&root, s("path"), s("branch")).await.context(said!("Couldn't remove the worktree"))
+        }
         "git.new_tree" => Ok(json!({"path": git::new_tree(&root, &trees_dir(), s("title"), v["from"].as_str()).await?})),
         "text" => attach::text(s("text")).context(said!("Couldn't save the pasted text")),
         "clipboard" => attach::clipboard(s("board")).await.context(said!("Couldn't read the clipboard")),

@@ -1,8 +1,8 @@
 // Window-local tabs never change the engine's thread lifetime.
 export class ThreadTabs {
   groups = new Map();
-  show(folder, id, chats) {
-    const byId = new Map(chats.filter(c => c.cwd === folder && c.open).map(c => [c.id, c]));
+  show(folder, id, chats, checkout = dir => dir) {
+    const byId = new Map(chats.filter(c => c.open && checkout(c.cwd) === folder).map(c => [c.id, c]));
     let group = this.groups.get(folder);
     if (!group) this.groups.set(folder, group = { ids: [], closed: [] });
     group.ids = group.ids.filter(k => byId.has(k));
