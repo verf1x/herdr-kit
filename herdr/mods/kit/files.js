@@ -486,7 +486,7 @@ export class Files {
           h_flex().flex_1().min_w(0).gap(7).child(div().min_w(0).truncate().text_color(r.ignored ? t.dim : m ? markColor(t, m) : t.foreground).child(r.name))
             .when(Boolean(r.about), el => el.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(r.about))),
           unsaved.has(r.path) && div().flex_none().text_size(11).text_color(t.working).child(T("not saved")),
-          r.dir && dirs.has(r.path) ? div().size(5).rounded(3).flex_none().bg(t.working) : m && div().id(`mark-${r.path}`).flex_none().text_size(11).text_color(markColor(t, m)).tooltip(MARK[m] ?? m).child(m === "?" ? "A" : m),
+          r.dir && dirs.has(r.path) ? div().size(5).rounded(3).flex_none().bg(markColor(t, "M")) : m && div().id(`mark-${r.path}`).flex_none().text_size(11).text_color(markColor(t, m)).tooltip(MARK[m] ?? m).child(m === "?" ? "A" : m),
         ].filter(Boolean));
     };
     return [

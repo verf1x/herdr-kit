@@ -1,5 +1,6 @@
 // One turn of a conversation: the person's message and everything the agent did and said after it.
 // A view of its own, so a word that comes redraws this turn and not the whole conversation.
+import { glassOn } from "./glass.js";
 import { div, View } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
 import { theme } from "herdr";
@@ -202,7 +203,7 @@ export class Turn extends View {
     return v_flex().id(`kit-user-${u.id}`).w_full().items_end().gap(7).on_hover((on, cx) => { if (on) this.over = u.id; else if (this.over === u.id) this.over = null; else return; cx.notify(); })
       .children(pics.length ? [this.pics(t, p, u.id, pics.map(f => f.path), pics.length > 1 ? 140 : 220)].filter(Boolean).map(el => el.justify_end()) : [])
       .when(rest.length > 0, el => el.child(h_flex().w_full().flex_wrap().justify_end().gap(8).children(rest.map((f, i) => chip(t, `kit-sent-${u.id}-${i}`, f, { engine: this.chat.engine, open: f.path && (() => this.chat.open(p, f.path)), menu: f.path && this.chat.fileMenu(p, f.path) })))))
-      .when(Boolean(u.text), el => el.child(h_flex().w_full().justify_end().items_end().gap(6).child(tools).child(v_flex().min_w(bubble.min).max_w(bubble.max).when(this.chat.found?.hit === u.id, el => el.border_1().border_color(t.accent)).px(bubble.pad).py(9).gap(4).rounded(16).bg(t.raised).child(prose(t, `kit-mine-${u.id}`, text, url => this.chat.go(p, url), bubble.inside, this.chat.media(p), { menu: this.messageMenu(p, u) }))
+      .when(Boolean(u.text), el => el.child(h_flex().w_full().justify_end().items_end().gap(6).child(tools).child(v_flex().min_w(bubble.min).max_w(bubble.max).when(this.chat.found?.hit === u.id, el => el.border_1().border_color(t.accent)).px(bubble.pad).py(9).gap(4).rounded(16).bg(glassOn() ? "#ffffff19" : t.raised).child(prose(t, `kit-mine-${u.id}`, text, url => this.chat.go(p, url), bubble.inside, this.chat.media(p), { menu: this.messageMenu(p, u) }))
         .when(long, el => el.child(div().id(`kit-more-${u.id}`).text_size(12.5).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground)).on_click((_e, cx) => { this.unfold(p, key); cx.notify(); }).child(open ? T("Collapse") : T("Show in full")))))))
       .children([this.motion.slot(`unread-${u.id}`, u.unread, () => h_flex().w_full().justify_end().child(h_flex().id(`kit-unread-${u.id}`).h(18).pr(4).gap(6).items_center().text_size(12).text_color(t.dim).tooltip(T("It's sent. The agent looks at new messages between its steps, a long command holds it up")).child(icon("clock", 12)).child(T("The agent hasn't read it yet"))))].filter(Boolean));
   }

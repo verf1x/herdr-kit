@@ -14,7 +14,7 @@ In this preset, the title bar keeps the chats you visit in each checkout. Drag t
 
 In **Files**, toggle **Hidden files** to include dotfiles. Right-click a tree entry to mention its full path in the draft or move it to a new path relative to the checkout. The destination folder must exist. Kit refuses to overwrite a file. Confirming deletion permanently removes a file or an empty folder.
 
-Choose **stillglass** in Herdr's theme picker in dark mode. Setup adds the palette without changing your selection or replacing a file of the same name. The theme uses native surfaces and terminal colors.
+Choose **stillglass** in Herdr’s theme picker in dark mode. Setup updates the previous bundled palette and preserves your edits and current theme selection.
 
 With Codex selected, open **Orbit** beside the model while the agent is idle. Use the arrows or drag across the planet. The carousel shows the newest Luna, Terra, Sol and Astra in the available catalog and keeps other models separate. Click the center to see every version. Esc returns to the carousel, then to the draft. The circles set effort, the stars select an available faster speed and ∞ toggles rotation only. The regular menu still switches agents.
 
@@ -23,6 +23,13 @@ Shift-click another chat in the sidebar to open it on the right with its own dra
 Click a child agent’s row in the parent chat to open its journal. Read messages, switch agents or stop the selected agent. The open journal times the latest turn. While messages load, it shows the time since the thread was created. Esc returns to the draft.
 
 For translucent panels run `herdr-app do layout.switch --name kit-stillglass`. Window background blur depends on your system. Run `herdr-app do layout.switch --name kit` to switch back.
+
+Under **Settings → Look → Stillglass** you can change two options.
+
+- **Reduce motion** – move the highlight directly to the selected tab. By default one light capsule slides between bb-kit tabs.
+- **Focus mode** – dim secondary controls as you type. They brighten after 2.8 seconds of inactivity, on hover or on Esc. The controls stay in place.
+
+Colors, dimensions and motion follow the [Stillglass specification](https://github.com/verf1x/design-library/tree/6ad3ef988d65670dc009203fc952bd170442b97c/skills/stillglass). Herdr renders the tabs with sharp labels and no optical refraction.
 
 The Orbit 3D scene uses the same Chromium-based browser as Kit previews. The scene and its textures load locally. A simpler picker is available if the browser cannot start.
 

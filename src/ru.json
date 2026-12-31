@@ -1,4 +1,6 @@
 {
+  "Reduce motion": "Уменьшить движение",
+  "Focus mode": "Режим концентрации",
   "An agent is working in this worktree": "В этом ворктри работает агент",
   "Select a linked worktree with a branch": "Выберите дополнительный ворктри с веткой",
   "The worktree has local, ignored or unchecked files": "В ворктри есть изменения, игнорируемые файлы или файлы, которые Git не проверяет",

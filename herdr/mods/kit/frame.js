@@ -3,6 +3,9 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, panes, pickFolder, playSound, run, spaces, window } from "herdr";
 import { ThreadTabs } from "./thread-tabs.js";
+import { glassOn } from "./glass.js";
+import { TAB_GAP, TAB_HEIGHT, tabTarget } from "./tab-lens.js";
+import { LensStrip } from "./tab-lens-view.js";
 import { Chats } from "./chats.js";
 import { BIN, Engine } from "./engine.js";
 import { Folders } from "./folders.js";
@@ -257,7 +260,7 @@ export class Bar {
     else if (id === "side") store.askSide();
     else store.showPanel(id, id !== "files" || store.fileOpen());
   }
-  threadTabs(t, o, rows) {
+  threadTabs(t, o, rows, cx) {
     if (!o || lookId(store.look()) !== "bb-kit") return null;
     const current = this.chats.list.find(c => c.id === o.chat);
     const checkout = dir => dir && (this.folders.at(dir)?.top ?? dir);
@@ -274,39 +277,61 @@ export class Bar {
       }
       cx.notify();
     };
-    return h_flex().flex_1().min_w(0).items_center().gap(3)
-      .child(h_flex().id("kit-chat-tabs").track_focus(this.tabFocus)
-        .on_key_down((e, cx) => {
-          const m = e.modifiers;
-          if (!m.alt || m.control || m.platform || !["left", "right"].includes(e.key)) return;
-          const i = group.ids.indexOf(this.tabKey);
-          if (i < 0) return;
-          this.tabs.move(group, this.tabKey, group.ids[i + (e.key === "left" ? -1 : 1)]);
-          cx.stop_propagation(); cx.notify();
-        }).flex_1().min_w(0).items_center().gap(3).overflow_x_scroll()
-        .children(group.ids.map(id => {
-          const chat = byId.get(id), on = current?.id === id, title = chat.title || T("New thread");
-          return h_flex().id("kit-tab-" + id).h(28).max_w(175).flex_none().items_center().pl(7).gap(4).rounded(7)
-            .text_color(on ? t.foreground : t.muted).when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
-            .cursor_pointer().tooltip(title)
-            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.dragTab = this.tabKey = id; this.tabFocus.focus(); })
-            .on_mouse_move((e, cx) => {
-              if (e.pressed_button !== "left") this.dragTab = null;
-              if (this.dragTab && id !== this.dragTab) { this.tabs.move(group, this.dragTab, id); cx.notify(); }
-            })
-            .on_mouse_up("left", () => { this.dragTab = null; })
-            .on_mouse_down("right", (_e, cx) => {
-              cx.stop_propagation();
-              const thread = rows.find(r => r.chat === id);
-              if (thread) store.openMenu({ thread });
-            })
-            .on_click((_e, cx) => {
-              visit(id);
-              cx.timer.after(80, () => { if (store.opened()?.chat === id) this.tabFocus.focus(); });
-            }).child(programIcon(t, chat, 12))
-            .child(div().min_w(0).truncate().child(title))
-            .child(iconButton(t, "kit-tab-close-" + id, "x", T("Close tab"), (_e, cx) => close(id, cx), 11));
-        })))
+    const glass = glassOn();
+    const strip = h_flex().id("kit-chat-tabs").track_focus(this.tabFocus)
+      .on_key_down((e, cx) => {
+        const m = e.modifiers;
+        if (!m.alt || !m.shift || m.control || m.platform || !["left", "right"].includes(e.key)) return;
+        const i = group.ids.indexOf(this.tabKey);
+        if (i < 0) return;
+        this.tabs.move(group, this.tabKey, group.ids[i + (e.key === "left" ? -1 : 1)]);
+        cx.stop_propagation(); cx.notify();
+      }).flex_1().min_w(0).items_center().gap(TAB_GAP).overflow_x_scroll();
+    let rail = strip, lens;
+    if (glass) {
+      if (this.lensGroup !== group) {
+        this.lensGroup = group;
+        this.tabWidths = new Map();
+        this.tabLens = new LensStrip();
+      }
+      for (const id of this.tabWidths.keys()) if (!byId.has(id)) this.tabWidths.delete(id);
+      const limit = group.ids.reduce((x, id) => x + (this.tabWidths.get(id) ?? Infinity) + TAB_GAP, -TAB_GAP);
+      lens = this.tabLens.draw(cx, group, tabTarget(group.ids, current?.id, this.tabWidths), 0, Boolean(current), limit);
+      rail = h_flex().relative().flex_none().items_center().h(TAB_HEIGHT).gap(TAB_GAP).overflow_hidden();
+      if (lens) rail.child(lens);
+    }
+    rail.children(group.ids.map(id => {
+      const chat = byId.get(id), on = current?.id === id, title = chat.title || T("New thread");
+      const tab = h_flex().id("kit-tab-" + id).h(TAB_HEIGHT).max_w(175).flex_none().items_center().pl(7).gap(4).rounded(glass ? TAB_HEIGHT / 2 : 7)
+        .text_color(on && glass ? "#f5f5f7" : on ? t.foreground : t.muted)
+        .when(on && (!glass || !lens), el => el.bg(glass ? "#2d2d32" : t.selected))
+        .when(!glass || !on, el => el.hover(s => s.bg(t.hover)))
+        .when(glass && id === this.tabKey && this.tabFocus.is_focused(), el => el.relative()
+          .child(div().absolute().left(13).right(13).bottom(2).h(1).bg("#a3a3ab")))
+        .cursor_pointer().tooltip(title)
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.dragTab = this.tabKey = id; this.tabFocus.focus(); })
+        .on_mouse_move((e, cx) => {
+          if (e.pressed_button !== "left") this.dragTab = null;
+          if (this.dragTab && id !== this.dragTab) { this.tabs.move(group, this.dragTab, id); cx.notify(); }
+        })
+        .on_mouse_up("left", () => { this.dragTab = null; })
+        .on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          const thread = rows.find(r => r.chat === id);
+          if (thread) store.openMenu({ thread });
+        })
+        .on_click((_e, cx) => {
+          visit(id);
+          cx.timer.after(80, () => { if (store.opened()?.chat === id) this.tabFocus.focus(); });
+        }).child(programIcon(t, chat, 12))
+        .child(div().min_w(0).truncate().child(title))
+        .child(iconButton(t, "kit-tab-close-" + id, "x", T("Close tab"), (_e, cx) => close(id, cx), 11));
+      return glass ? measured(tab, ({ w }, cx) => {
+        if (group === this.lensGroup && this.tabWidths.get(id) !== w) { this.tabWidths.set(id, w); cx.notify(); }
+      }) : tab;
+    }));
+    if (glass) strip.child(rail);
+    return h_flex().flex_1().min_w(0).items_center().gap(3).child(strip)
       .when(Boolean(group.closed.length), el => el.child(iconButton(t, "kit-tab-back", "undo", T("Reopen tab"), () => visit(group.closed.at(-1)))));
   }
 
@@ -321,7 +346,7 @@ export class Bar {
     if (all.length) this.last = (all.find(r => r.focused) ?? all[0]).id;
     const o = store.chatShown() ? store.opened() : null;
     const r = o?.new ? { title: T("New thread"), project: store.draft().project } : this.mine(all) ?? (o && { ...o, kind: "past", title: o.title || T("New thread") });
-    const tabs = this.threadTabs(t, o, rows);
+    const tabs = this.threadTabs(t, o, rows, cx);
     const open = store.panelShown(), up = r?.parent && this.chats.list.find(c => c.id === r.parent);
     const lights = sidebar?.hidden && w?.platform === "macos" && !w.fullscreen ? 76 / zoom() : 0;
     const controls = captionMode(w, this.room), compact = controls === "compact";

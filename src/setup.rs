@@ -12,13 +12,24 @@ pub(crate) fn glass_layout_file(app: &Path) -> PathBuf {
 }
 
 fn stillglass(app: &Path, install: bool) -> Result<()> {
+    use sha2::{Digest, Sha256};
     use std::{fs, io::{ErrorKind, Write}};
     let path = app.join("themes/stillglass.json");
     if install {
         fs::create_dir_all(path.parent().unwrap())?;
         match fs::File::create_new(&path) {
             Ok(mut file) => file.write_all(STILLGLASS)?,
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                // Upgrade the original bundled palette, including Windows checkouts.
+                // Any edits to that file make it the person's own theme.
+                if let Ok(old) = fs::read(&path) && matches!(
+                    format!("{:x}", Sha256::digest(&old)).as_str(),
+                    "1cce92343c12927a04313842deebd43b98ba5df9c419b85ab45bc6cbc87e5aa0"
+                        | "e953fd8f3da30372eef1b0357bfb693f62d6af802f52a3e29a5e56f82798de96"
+                ) {
+                    cache::write(&path, STILLGLASS)?;
+                }
+            }
             Err(e) => return Err(e.into()),
         }
     } else if fs::read(&path).is_ok_and(|v| v == STILLGLASS) {
@@ -131,40 +142,40 @@ fn layout(mut root: Value, was: Option<Value>) -> Result<Value> {
 
 /// Window blur disables Herdr's terminal corner treatment, so it belongs to its own layout.
 fn glass_layout(mut root: Value) -> Result<Value> {
-    let panel_glass = json!({"gradient": ["#1d1d23d4", "#121215db"], "angle": 165});
-    let rim = json!({"width": 1, "color": "#ffffff1a"});
+    let panel_glass = json!({"gradient": ["#151517eb", "#101012f5"], "angle": 165});
     root["title"] = "Stillglass".into();
     root["theme"] = json!({"light": "stillglass", "dark": "stillglass"});
     root["window_blur"] = true.into();
-    root["background"] = "#00000070".into();
-    root["colors"] = json!({
-        "canvas": "#00000070", "chrome": "#00000000",
-        "raised": "#26262be8", "popover": "#202025f2",
-        "hover": "#ffffff10", "selected": "#d9d9dd26"
-    });
+    root["background"] = "#000000c7".into();
+    root["padding"] = json!([4, 6]);
+    for (key, label, default) in glass_switches() {
+        root["options"][key] = json!({"kind": "switch", "label": label, "default": default});
+    }
 
     for (id, padding) in [("sidebar", 3), ("panel", 0)] {
         let surface = need(&mut root, id)?;
         surface["background"] = panel_glass.clone();
-        surface["border"] = rim.clone();
-        surface["radius"] = 13.into();
-        surface["shadow"] = "sm".into();
+        surface["radius"] = 16.into();
         surface["padding"] = padding.into();
-        surface.as_object_mut().unwrap().shift_remove("corners");
+        let surface = surface.as_object_mut().unwrap();
+        for field in ["corners", "border", "shadow"] { surface.shift_remove(field); }
     }
 
-    need(&mut root, "sheet")?["background"] = "chrome".into();
+    // Keep chat text and terminal content on a stable black canvas.
+    need(&mut root, "sheet")?["background"] = "#00000000".into();
     let chat = need(&mut root, "chat")?;
-    chat["radius"] = 13.into();
-    chat["border"] = rim;
-    chat["colors"] = json!({"background": "#121316b8"});
+    chat["background"] = "background".into();
     chat.as_object_mut().unwrap().shift_remove("corners");
 
-    // Pane-gap choices from Herdr already patch the panel's background and corners.
-    // Keep the choices for the terminal area and let the glass panel keep its own paint.
+    // Keep Herdr's pane spacing without covering the translucent navigation panel.
     if let Some(choices) = root["options"]["pane_gaps"].get_mut("set").and_then(Value::as_object_mut) {
         for choice in choices.values_mut() {
-            if let Some(nodes) = choice.as_object_mut() { nodes.shift_remove("panel"); }
+            if let Some(nodes) = choice.as_object_mut() {
+                nodes.shift_remove("panel");
+                if let Some(sheet) = nodes.get_mut("sheet").and_then(Value::as_object_mut) {
+                    sheet.shift_remove("background");
+                }
+            }
         }
     }
     Ok(root)
@@ -191,7 +202,29 @@ fn keys(mut all: Value, mac: bool) -> Result<Value> {
 }
 
 /// The language chosen anew, for the mod that is installed.
-pub fn dress() -> Result<()> { lang::dress(&app().join("mods/kit")) }
+fn glass_switches() -> [(&'static str, &'static str, bool); 2] {
+    [
+        ("reduce_motion", tr!("Reduce motion"), false),
+        ("concentration", tr!("Focus mode"), true),
+    ]
+}
+
+pub fn dress() -> Result<()> {
+    let app = app();
+    lang::dress(&app.join("mods/kit"))?;
+    let path = glass_layout_file(&app);
+    if let Ok(mut layout) = read(&path)
+        && let Some(options) = layout.get_mut("options").and_then(Value::as_object_mut)
+    {
+        for (key, label, _) in glass_switches() {
+            if let Some(option) = options.get_mut(key).and_then(Value::as_object_mut) {
+                option.insert("label".into(), label.into());
+            }
+        }
+        put(&path, &layout)?;
+    }
+    Ok(())
+}
 
 /// Makes `to` the same as `from`, touching only what differs: Herdr loads a mod anew after each change.
 fn mirror(from: &Path, to: &Path) -> Result<()> {
@@ -384,7 +417,11 @@ mod tests {
         assert!(normal.get("window_blur").is_none());
         assert_eq!(glass["window_blur"], true);
         assert_eq!(glass["theme"], json!({"light": "stillglass", "dark": "stillglass"}));
+        assert_eq!(glass["options"]["reduce_motion"]["default"], false);
+        assert_eq!(glass["options"]["concentration"]["default"], true);
         assert_eq!(glass["options"]["pane_gaps"]["set"]["4"], json!({"main": {"gap": 4}}));
+        assert_eq!(find(&mut glass, "chat").unwrap()["background"], "background");
+        assert!(find(&mut glass, "chat").unwrap().get("border").is_none());
         assert_eq!(find(&mut normal, "chat").unwrap()["children"], find(&mut glass, "chat").unwrap()["children"]);
     }
     #[test]

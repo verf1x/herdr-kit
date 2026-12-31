@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+- Updated the Stillglass palette and surfaces to match the Orca design library. Added a moving tab highlight, focus mode and a reduced motion option.
+
 - Orbit now uses the animated planets from Orca. Added a Stillglass layout, side-by-side chats on Shift-click, keyboard tab reordering and a child agent journal with a timer.
 
 - Add the bb-kit sidebar preset, child chat switcher, Orbit for Codex, the Stillglass palette and a combined Git diff against the branch base.

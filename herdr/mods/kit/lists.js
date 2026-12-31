@@ -1,3 +1,4 @@
+import { glassOn } from "./glass.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, Input, InputState } from "gpui-base";
 import { checking, panes, run, setAgentOrder, window } from "herdr";
@@ -89,9 +90,9 @@ export class Sidebar {
 
   top(t) {
     return h_flex().flex_none().h(40).px(8).mb(4).gap(4).items_center()
-      .child(h_flex().id("kit-search").h(30).flex_1().min_w(0).px(9).gap(9).items_center().rounded(8).bg(t.hover).text_color(t.dim).hover(s => s.text_color(t.foreground)).cursor_pointer().tooltip(T("Find a thread or project")).on_click(openSearch)
+      .child(h_flex().id("kit-search").h(30).flex_1().min_w(0).px(9).gap(9).items_center().rounded(this.glass ? 15 : 8).bg(this.glass ? "#17171a" : t.hover).text_color(t.dim).hover(s => this.glass ? s.bg(t.hover).text_color(t.foreground) : s.text_color(t.foreground)).cursor_pointer().tooltip(T("Find a thread or project")).on_click(openSearch)
         .child(icon("search", 13)).child(div().min_w(0).truncate().child(T("Search"))))
-      .child(iconButton(t, "kit-look", "sliders", T("Look of the list"), () => store.openLook(this.high ? Math.floor(this.high) - 14 : undefined), 14).size(28).rounded(8));
+      .child(iconButton(t, "kit-look", "sliders", T("Look of the list"), () => store.openLook(this.high ? Math.floor(this.high) - 14 : undefined), 14).size(this.glass ? 30 : 28).rounded(this.glass ? 15 : 8));
   }
 
   /** The row shrinks away while the engine closes the thread. One it doesn't close comes back. */
@@ -125,7 +126,7 @@ export class Sidebar {
       .when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover))).tooltip(p.path)
       .on_click(() => { store.choose(p.path); if (picks) store.setOnly(on ? null : p.path); else this.unfold(p.path, open); })
       .on_mouse_down("right", () => menu({ project: { path: p.path, name: p.name, pinned: p.pinned, open: p.open || p.marks.length > 0 } }))
-      .children(L.mark === "none" ? [] : [folder(t, p.path, z(14), L.mark === "letters", this.badges.get(p.path))])
+      .children(L.mark === "none" ? [] : [this.glass && L.mark !== "letters" ? icon("folder", z(14)).text_color(t.muted) : folder(t, p.path, z(14), L.mark === "letters", this.badges.get(p.path))])
       .child(h_flex().flex_1().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().when(!picks, el => el.font_medium()).text_color(p.open || p.marks.length || open || on ? t.foreground : t.muted).child(p.name))
         .when(Boolean(p.hint), el => el.child(div().min_w(0).truncate().text_color(t.dim).child(p.hint)))
@@ -159,7 +160,9 @@ export class Sidebar {
     const { z, y, look: L } = this, state = fold && !fold.open ? loudest(r) : r.status, quiet = state === "idle", hot = this.hovered === r.id, row = of || quiet && L.calm === "line" ? "line" : nested ? L.nest : L.row, dent = (nested && L.mark !== "none" ? z(23) : 0) + (of ? z(row === "line" && L.row === "card" && !nested ? 18 : 23) : 0), urgent = ["blocked", "failed", "done"].includes(state);
     const where = r.elsewhere ? appName(r.elsewhere) : null, small = z(12), dim = s => div().flex_none().text_size(small).text_color(t.dim).child(s);
     const lead = L.icon === "none" ? null : ["project", "letters"].includes(L.icon) && !nested && !of ? folder(t, r.project, z(14), L.icon === "letters", this.badges.get(r.project)) : programIcon(t, r, z(14));
-    const title = div().min_w(0).truncate().text_color(quiet && !r.active && (nested || of || L.calm === "line") ? t.muted : t.foreground).when(urgent, el => el.font_medium()).child(r.title);
+    const quietTitle = quiet && !r.active && (nested || of || L.calm === "line");
+    const titleColor = this.glass ? (r.active ? "#f5f5f7" : quietTitle ? t.muted : "#c6c6ce") : (quietTitle ? t.muted : t.foreground);
+    const title = div().min_w(0).truncate().text_color(titleColor).when(urgent || (this.glass && r.active), el => el.font_medium()).child(r.title);
     // Under the pointer the buttons take the place of the time; the mark stays.
     const act = hot ? [
       r.session && this.small(t, `pin-${r.id}`, r.pinned ? "pin-off" : "pin", r.pinned ? T("Unpin") : T("Pin"), () => store.togglePinnedThread(r)),
@@ -238,14 +241,17 @@ export class Sidebar {
       this.treeName.focus();
     };
     const row = this.hover(h_flex().id(`tree-${id}`).w_full().h(y(30)).pl(8).pr(8).gap(z(9)).flex_none().items_center().rounded(8).cursor_pointer(), id)
-      .when(!here, el => el.hover(s => s.bg(t.hover))).tooltip(T`${c.path}\nPress to start a new thread here`).on_click(start)
+      .when(this.glass || !here, el => el.hover(s => s.bg(t.hover))).tooltip(T`${c.path}\nPress to start a new thread here`).on_click(start)
       .child(h_flex().w(z(14)).flex_none().justify_center().child(first ? mark(t, first) : div().size(7).rounded(4).bg(c.rows.length ? t.ansi2 : t.input)))
       .child(div().min_w(0).truncate().text_color(c.rows.length ? t.foreground : t.muted).child(tag.name || c.branch || base(c.path)))
-      .child(h_flex().h(z(17)).px(5).flex_none().items_center().rounded(5).border_1().border_color(t.border).text_size(z(10.5)).text_color(t.dim).child(c.main ? T("main##checkout") : "worktree"))
+      .child(h_flex().h(z(17)).px(5).flex_none().items_center().when(!this.glass, el => el.rounded(5).border_1().border_color(t.border)).text_size(z(this.glass ? 11.5 : 10.5)).text_color(t.dim).child(c.main ? T("main##checkout") : "worktree"))
       .child(div().flex_1()).children(this.hovered === id ? [
         ...(c.registered ? [this.small(t, "manage-" + id, "more", T("Manage worktree"), manage)] : []),
         this.small(t, `new-at-${id}`, "plus", T`New thread in ${c.branch ?? base(c.path)}`, start)] : []);
-    return v_flex().w_full().flex_none().rounded(10).border_1().border_color(here ? t.border : "#00000000").when(here, el => el.bg(t.hover)).child(row).when(this.managing === c.path, el => el.child(this.treeActions(t, p.path, c, tag))).children(c.rows.map(r => this.leaving(r, this.thread(t, r, now, true))));
+    // In Stillglass the thread owns the selection. Its parent stays on the sidebar surface.
+    return v_flex().w_full().flex_none()
+      .when(!this.glass, el => el.rounded(10).border_1().border_color(here ? t.border : "#00000000").when(here, box => box.bg(t.hover)))
+      .child(row).when(this.managing === c.path, el => el.child(this.treeActions(t, p.path, c, tag))).children(c.rows.map(r => this.leaving(r, this.thread(t, r, now, true))));
   }
 
   under(t, p, all, now) {
@@ -299,6 +305,7 @@ export class Sidebar {
   }
 
   render(t, cx) {
+    this.glass = glassOn();
     const L = store.look(), now = Date.now();
     // Another look of the same threads: nothing has come.
     this.seq = [];

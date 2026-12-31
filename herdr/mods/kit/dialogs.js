@@ -1,3 +1,4 @@
+import { glassOn } from "./glass.js";
 import { absolute } from "./platform.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, ScrollHandle } from "gpui-base";
@@ -281,6 +282,8 @@ export class Search {
     this.input = InputState.new({ placeholder: T("Thread, project or ID") });
     this.input.on("change", (_e, cx) => { this.query = this.input.value().trim(); this.at = 0; this.dig(cx); cx.notify(); });
     this.input.on("submit", () => this.found?.[this.at]?.action());
+    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     if (!checking()) this.input.focus();
   }
   /** The list holds only the newest threads; the engine looks through all of them, however old. */
@@ -307,15 +310,16 @@ export class Search {
     ];
   }
   render(t) {
-    const found = this.found = this.results(), now = Date.now();
+    const found = this.found = this.results(), now = Date.now(), glass = glassOn();
     this.at = Math.min(this.at, Math.max(0, found.length - 1));
     return v_flex().id("kit-find").track_focus(this.focus).size_full().min_h(0).rounded(8).bg(t.popover).text_size(13).text_color(t.foreground)
       .on_key_down(keys(this, () => found))
-      .child(h_flex().h(46).flex_none().px(15).gap(10).items_center().border_b(1).border_color(t.border)
+      .child(h_flex().h(46).flex_none().px(15).gap(10).items_center().border_b(1)
+        .border_color(glass && this.typing ? t.muted : t.border)
         .child(icon("search", 15).text_color(t.dim)).child(Input.new(this.input).flex_1().h(30).text_size(14).text_color(t.foreground)))
       .child(v_flex().id("kit-found").flex_1().min_h(0).p(6).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         .children(found.length ? found.map((x, i) => h_flex().id(x.id).h(34).px(9).gap(9).rounded(7).flex_none().items_center().cursor_pointer()
-          .when(i === this.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).on_click(() => x.action())
+          .when(i === this.at, el => el.bg(t.selected)).when(!glass || i !== this.at, el => el.hover(s => s.bg(t.hover))).on_click(() => x.action())
           .child(x.project ? icon("folder", 14).text_color(t.muted) : programIcon(t, x.thread))
           .child(div().flex_1().min_w(0).truncate().child(x.project ? x.project.name : x.thread.title))
           .child(div().flex_none().max_w(220).truncate().text_size(11.5).text_color(t.dim)
