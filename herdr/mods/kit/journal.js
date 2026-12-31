@@ -15,7 +15,8 @@ export function journalStatus(c) {
 }
 
 /** Old records may only have their first opening time. A live clock keeps running through a question. */
-export function elapsed(c, now) {
+export function elapsed(c, now, turn) {
+  if (turn?.since > 0) return running(c) ? Math.max(0, now - turn.since) : turn.ms;
   const start = c.made || c.open, end = running(c) ? now : c.updated;
   return start > 0 && end >= start ? end - start : null;
 }

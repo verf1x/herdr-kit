@@ -20,7 +20,7 @@ With Codex selected, open **Orbit** beside the model while the agent is idle. Us
 
 Shift-click another chat in the sidebar to open it on the right with its own draft and scroll position. The × on the right closes that pane. Click a tab and press Alt + Shift + ← or → to move it.
 
-Click a child agent’s row in the parent chat to open its journal. Read messages, switch agents or stop the selected agent. The timer starts when the child thread is created. Esc returns to the draft.
+Click a child agent’s row in the parent chat to open its journal. Read messages, switch agents or stop the selected agent. The open journal times the latest turn. While messages load, it shows the time since the thread was created. Esc returns to the draft.
 
 For translucent panels run `herdr-app do layout.switch --name kit-stillglass`. Window background blur depends on your system. Run `herdr-app do layout.switch --name kit` to switch back.
 

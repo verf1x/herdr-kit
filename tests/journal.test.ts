@@ -17,6 +17,9 @@ test("the journal retains archived children in launch order", () => {
 
 test("the clock runs through a question and stops at the last outcome", () => {
   expect(elapsed(two, 7000)).toBe(5000);
+  const retry = { since: 6300, ms: 420 };
+  expect(elapsed(two, 7000, retry)).toBe(700);
+  expect(elapsed({ ...two, status: "idle" }, 8800, retry)).toBe(420);
   const asking = { ...two, status: "blocked", since: 5000 };
   expect(journalStatus(asking)[0]).toBe("blocked");
   expect(elapsed(asking, 8000)).toBe(6000);

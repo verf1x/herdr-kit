@@ -8,7 +8,7 @@ import { T } from "./lang.js";
 import { down, Menus } from "./menus.js";
 import { base, only } from "./model.js";
 import { prose } from "./prose.js";
-import { ago, EFFORTS, letter, stepTitle, wrong } from "./talk.js";
+import { took, EFFORTS, letter, stepTitle, wrong } from "./talk.js";
 import { output } from "./turn.js";
 import { icon, iconButton, mark, spinner } from "./ui.js";
 
@@ -116,8 +116,10 @@ export class JournalView {
   }
 
   time(t, c) {
-    const ms = elapsed(c, Date.now());
-    return ms === null ? [] : [dim(t, ago(ms))];
+    const page = this.state.current;
+    const turn = page?.id === c.id && page.ready ? page.turns.at(-1) : null;
+    const ms = elapsed(c, Date.now(), turn);
+    return ms === null ? [] : [dim(t, took(ms))];
   }
 
   /** Durable links in the parent feed, including past work. */
