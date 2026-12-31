@@ -8,6 +8,9 @@ use tokio::{io::{AsyncBufReadExt, AsyncWriteExt, BufReader}, sync::{mpsc, onesho
 
 /// Pictures that stay on the disk: the window may still be drawing one that isn't the newest.
 const KEEP: u64 = 12;
+// The picker can keep animating while the chat redraws. Allow a second
+// for queued image reads without increasing the cache for full-size pages.
+fn kept(id: &str) -> u64 { if id.starts_with("orbit-") { 48 } else { KEEP } }
 /// No more of them than a window can draw: so long between two, and so much longer for each million of dots.
 const PACE: f64 = 0.02;
 const PACE_BIG: f64 = 0.003;
@@ -320,7 +323,7 @@ impl Web {
     }
     pub async fn close(&self, id: &str) {
         let Some(t) = self.tabs.lock().unwrap().remove(id) else { return };
-        for k in 0..=KEEP { let _ = std::fs::remove_file(t.dir.join(name(id, t.n.wrapping_sub(k)))); }
+        for k in 0..=kept(id) { let _ = std::fs::remove_file(t.dir.join(name(id, t.n.wrapping_sub(k)))); }
         if let Some(b) = self.link.lock().await.clone() { b.put("", "Target.closeTarget", json!({"targetId": t.leaf.target})); }
     }
     /// Somebody began or stopped looking.
@@ -531,7 +534,7 @@ impl Web {
             let mut tabs = self.tabs.lock().unwrap();
             let Some((id, t)) = tabs.iter_mut().find(|(_, t)| t.casts.as_deref() == Some(s)) else { return };
             t.n += 1;
-            let _ = std::fs::remove_file(t.dir.join(name(id, t.n - KEEP)));
+            let _ = std::fs::remove_file(t.dir.join(name(id, t.n.wrapping_sub(kept(id)))));
             if let Err(e) = cache::write(&t.dir.join(name(id, t.n)), pic) { eprintln!("web: {e:#}"); return }
             t.frame = json!({"name": name(id, t.n), "w": p["metadata"]["deviceWidth"], "h": p["metadata"]["deviceHeight"]});
             self.hub.publish(&topic(id), Some("frame"), json!({"frame": t.frame}));
@@ -603,15 +606,20 @@ pub fn orbit(root: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-#[test]
-fn orbit_embeds_all_four_textures_for_canvas() {
+#[cfg(test)]
+fn orbit_fixture() -> String {
     let root = tempfile::tempdir().unwrap();
     let dest = root.path().join("mods/kit/orbit");
     std::fs::create_dir_all(&dest).unwrap();
     for name in ["index.html", "moon.webp", "earth.webp", "2.webp", "3.webp"] {
         std::fs::copy(Path::new("herdr/mods/kit/orbit").join(name), dest.join(name)).unwrap();
     }
-    let page = std::fs::read_to_string(orbit(root.path()).unwrap()).unwrap();
+    std::fs::read_to_string(orbit(root.path()).unwrap()).unwrap()
+}
+
+#[test]
+fn orbit_embeds_all_four_textures_for_canvas() {
+    let page = orbit_fixture();
     assert_eq!(page.matches("data:image/webp;base64,UklGR").count(), 4);
     assert!(page.contains("img-src data:"));
 }
@@ -739,6 +747,25 @@ mod tests {
     fn a_picture_told_colour_by_colour_is_known() {
         let pic = |n: u8| [&[0xff, 0xd8, 0xff, 0xdb, 0, 3, 0, 0xff, 0xda, 0, 6 + 2 * n, n][..], &vec![0; 20]].concat();
         assert!(readable(&pic(3)) && !readable(&pic(1)) && readable(&[0xff, 0xd8, 0xff]));
+    }
+
+    #[tokio::test]
+    async fn orbit_paints_a_solid_globe_over_the_stars() {
+        let html = orbit_fixture().replace("JSON.parse(decodeURIComponent(location.hash.slice(1)))",
+            "{id:1,ids:[0,0,0,0,0],level:0,levels:['high'],drag:0,loop:false}");
+        let probe = r#"<script>
+            function checkGlobe(){
+                const pixels=document.querySelector('canvas').getContext('2d').getImageData(370,324,60,60).data
+                let solid=0
+                for(let i=3;i<pixels.length;i+=4) if(pixels[i]>240) solid++
+                if(solid>3400) document.title='globe'
+                else requestAnimationFrame(checkGlobe)
+            }
+            requestAnimationFrame(checkGlobe)
+        </script>"#;
+        let Some(mut p) = Panel::new(&(html + probe)).await else { return };
+        if p.web.snapshot("t")["state"]["title"] != "globe" { p.title("globe").await; }
+        p.web.close("t").await;
     }
 
     /// What the panel would do and hear.
