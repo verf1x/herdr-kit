@@ -1,0 +1,3 @@
+interface:
+  display_name: "DevPipeline"
+  short_description: "Own delivery of a software change"
