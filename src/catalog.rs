@@ -23,6 +23,9 @@ impl Catalog {
             // The order the window lists them in.
             c[a]["n"] = n.into();
         }
+        if let Some(models) = c["codex"]["models"].as_array() {
+            c["codex"]["orbit"] = crate::orbit::slots(models);
+        }
         c
     }
     pub fn learn(&self, agent: &str, models: Value) { self.tell(agent, json!({"models": models})) }

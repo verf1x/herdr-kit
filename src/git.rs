@@ -74,6 +74,7 @@ async fn head(root: &Path) -> String {
 async fn sides(root: &Path, scope: &str) -> Result<(String, Option<String>)> {
     Ok(match scope {
         "work" => (head(root).await, None),
+        "base" => (match base(root).await { Some(b) => b.0, None => head(root).await }, None),
         "branch" => (match base(root).await { Some(b) => b.0, None => head(root).await }, Some("HEAD".into())),
         id if !id.is_empty() && id.bytes().all(|c| c.is_ascii_hexdigit()) => {
             (git(root, &["rev-parse", "--verify", "-q", &format!("{id}^1")]).await.map_or(EMPTY.into(), |s| s.trim().to_owned()), Some(id.into()))
@@ -222,7 +223,7 @@ fn count(p: &Path) -> u64 {
 pub async fn changes(root: &Path) -> Result<Value> {
     let base = base(root).await;
     let range = base.as_ref().map_or("HEAD".to_owned(), |b| format!("{}..HEAD", b.0));
-    let log = ["log", "-n", "40", "-z", "--format=%H%x1f%ct%x1f%s", &range, "--"];
+    let log = ["log", "-n", "100", "-z", "--format=%H%x1f%ct%x1f%s", &range, "--"];
     let branch_files = async { if let Some(b) = &base { changed(root, (b.0.clone(), Some("HEAD".into()))).await } else { Ok(vec![]) } };
     let head = head(root).await;
     let (work, done, branch, list, log) = tokio::join!(
@@ -501,6 +502,8 @@ mod tests {
         // The branch's side is its last commit, not the file on disk.
         std::fs::write(w.join("b"), "2\n").unwrap();
         assert_eq!(diffs(w, "branch", &[("b".into(), false)]).await.unwrap()["b"]["rows"][1]["s"], "1");
+        assert_eq!(names(&commit(w, "base").await.unwrap()), vec!["b", "c"]);
+        assert_eq!(diffs(w, "base", &[("b".into(), false)]).await.unwrap()["b"]["rows"][1]["s"], "2");
         assert!(diffs(w, "--output=x", &[]).await.is_err());
     }
     #[tokio::test]

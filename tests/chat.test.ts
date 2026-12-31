@@ -594,3 +594,12 @@ test("streaming text reuses a long run and its summary until the run changes", (
   c.hear({ item: text("end", { over: true }) });
   expect(c.turns[0].steps).toHaveLength(5000);
 });
+
+test("switch between open siblings and their parent, excluding closed and unrelated threads", () => {
+  const chats = new Chats();
+  chats.hear([{ id: "shop", open: 1 }, { id: "site", open: 2 },
+    { id: "b", parent: "shop", open: 4 }, { id: "a", parent: "shop", open: 3 },
+    { id: "gone", parent: "shop", open: 0 }]);
+  for (const id of ["shop", "a", "b"]) expect(chats.family(id).map(c => c.id)).toEqual(["shop", "a", "b"]);
+  expect(chats.family("site")).toEqual([]);
+});

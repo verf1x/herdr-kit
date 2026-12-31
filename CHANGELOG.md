@@ -6,6 +6,8 @@ What changes for the people who use herdr-kit. The format is [Keep a Changelog](
 
 ## [Unreleased]
 
+- Add the bb-kit sidebar preset, child chat switcher, Orbit for Codex, the Stillglass palette and a combined Git diff against the branch base.
+
 ### Changed
 
 - Desktop mobile access now requires only OpenSSH alongside Kit. Existing phone pairings and v2 relays keep working.

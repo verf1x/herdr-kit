@@ -1,5 +1,5 @@
 // Who answers: the agent, its model, how hard it thinks and how fast. One menu for the message field and for whatever else starts a thread, so the two never drift apart.
-import { div } from "gpui-kit";
+import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState } from "gpui-base";
 import { checking, home } from "herdr";
 import { absent, agentOf, here, inShell, loginOf } from "./agents.js";
@@ -34,6 +34,78 @@ export class Picker {
   }
   /** Something may have been installed since. */
   recount(cx) { cx.spawn(async cx => { try { this.heard(await this.engine.call("catalog")); keep(kept().topics, "catalog", this.catalog); cx.notify(); } catch {} }); }
+
+  orbitKey(key, cx) {
+    if (key === "escape") {
+      if (this.versions) this.versions = false;
+      else this.menus.close();
+    } else if (!this.versions && (key === "left" || key === "right")) {
+      this.step?.(key === "left" ? -1 : 1, cx);
+    }
+  }
+
+  orbit(t, set, actual, choose, focus) {
+    const { models, known, name, effort, speeds, speed, was } = this.now("codex", set, actual);
+    const open = cx => {
+      this.versions = false; this.press = null;
+      this.opened(cx, "codex", known);
+      focus.focus();
+    };
+    return this.menus.menu(t, "orbit", ["🪐"], {
+      about: "Orbit", width: 288, anchor: "bottom_right", opened: open,
+      items: () => {
+        const slots = this.catalog.codex?.orbit;
+        const order = slots?.order ?? models.map(m => m.id);
+        const index = order.indexOf(slots?.anchors?.[known?.id] ?? known?.id);
+        const select = (cx, m) => { if (m && m !== known) choose(cx, suits(m, { effort, speed: was })); };
+        this.step = (by, cx) => {
+          if (!order.length) return;
+          const start = index < 0 && by < 0 ? 0 : index;
+          select(cx, models.find(m => m.id === order[(start + by + order.length) % order.length]));
+          cx.notify();
+        };
+        const chip = (id, label, on, run) => h_flex().id("kit-orbit-" + id).h(30).px(8).rounded(8).items_center().justify_center()
+          .cursor_pointer().text_color(on ? t.foreground : t.muted).when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+          .on_click((_e, cx) => { run(cx); focus.focus(); cx.notify(); }).child(label);
+        if (!models.length) return [div().p(10).child(T("Asking for the list of models…"))];
+        if (this.versions) return [
+          chip("back", "‹  Orbit", false, () => { this.versions = false; }),
+          ...models.map(m => this.menus.item(t, "kit-orbit-version-" + m.id, m === known, modelName(m.id, models), null, cx => select(cx, m))),
+        ];
+        const planet = (delta, size) => {
+          const at = ((index < 0 && delta > 0 ? -1 : Math.max(0, index)) + delta + order.length) % order.length;
+          const n = slots?.planets?.[order[at]] ?? at % 4;
+          return image("mods/kit/orbit-" + n + ".svg").size(size).flex_none()
+            .when(Boolean(this.spin), el => el.spin(18000));
+        };
+        const row = () => h_flex().w_full().flex_none().items_center().justify_center().flex_wrap().gap(3).py(4);
+        const efforts = known?.efforts ?? [];
+        return [
+          row().child(chip("prev", "‹", false, cx => this.step(-1, cx)))
+            .child(v_flex().id("kit-orbit-current").flex_1().min_w(0).h(115).rounded(10).items_center().justify_center().cursor_pointer()
+              .bg(t.surface).hover(s => s.bg(t.hover))
+              .on_mouse_down("left", e => { this.press = e.position.x; })
+              .on_mouse_up("left", (e, cx) => {
+                if (this.press == null) return;
+                const dx = e.position.x - this.press; this.press = null;
+                if (Math.abs(dx) > 18) this.step(dx < 0 ? 1 : -1, cx);
+                else this.versions = true;
+                focus.focus(); cx.notify();
+              }).child(h_flex().items_center().gap(8).children(order.length > 1
+                ? [planet(-1, 29), planet(0, 76), planet(1, 29)] : [planet(0, 76)]))
+              .child(div().truncate().text_color(t.accent).child(name + " ▾")))
+            .child(chip("next", "›", false, cx => this.step(1, cx))),
+          ...(efforts.length ? [line(t), row().children(efforts.map((id, i) =>
+            chip(id, ["○", "◔", "◑", "◕", "●"][Math.round(i * 4 / Math.max(1, efforts.length - 1))] + " " + (EFFORTS[id] ?? id),
+              effort === id, cx => choose(cx, { effort: id })).tooltip(T("Effort"))))] : []),
+          line(t), row().children(speeds.map((s, i) =>
+            chip(s.id, (i ? "★ " : "") + s.name, speed?.id === s.id, cx => choose(cx, { speed: s.id }))
+              .when(i > 0, el => el.text_color(t.ansi5).tooltip(T("Faster replies use more of your limit")))))
+            .child(chip("spin", "∞", this.spin, () => { this.spin = !this.spin; }).tooltip(T("Animate planets"))),
+        ];
+      },
+    });
+  }
 
   /** The lines of the menu. `x`: { agent, set, actual, choose(cx, set), hire(cx, agent), at() }, `at` is where to log in: { project, folder }. `speed: false` leaves the speeds out. */
   items(t, x) {

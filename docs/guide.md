@@ -4,6 +4,16 @@ English · [Русский](guide.ru.md)
 
 How to use herdr-kit once it is [installed](../README.md#install). The keys named here are those of a Mac; Linux and Windows have [their own](#keys).
 
+## bb-kit in Herdr
+
+Open the sliders beside search and choose **bb-kit**. Projects and worktrees are above the divider. Threads below it are grouped by status. Drag the divider to resize both lists. The button next to attachments switches between the main chat and its open child threads.
+
+Choose **stillglass** in Herdr's theme picker in dark mode. Setup adds the palette without changing your selection or replacing a file of the same name. The theme uses native surfaces and terminal colors.
+
+With Codex selected, open **Orbit** beside the model while the agent is idle. Use the arrows or drag across the planet. The carousel shows the newest Luna, Terra, Sol and Astra in the available catalog and keeps other models separate. Click the center to see every version. Esc returns to the carousel, then to the draft. The circles set effort, the stars select an available faster speed and ∞ toggles rotation only. The regular menu still switches agents.
+
+In **Changes**, open **All changes** to see up to 100 commits of this branch. When a base is available, **Compare with base** combines committed and local changes in a single diff, including untracked files.
+
 ## The first thread
 
 1. ⌘N, or the pencil above the list.

@@ -41,7 +41,7 @@ export class Menu {
     this.focus = cx.focus_handle();
     this.focus.focus();
     if (props().places) this.projects = this.known();
-    if (props().file || props().link) this.scroll = ScrollHandle.new();
+    if (props().file || props().link || props().scope) this.scroll = ScrollHandle.new();
     // Only comments need the engine here: what takes time the bar does, a closed menu can't.
     if (props().send) { this.engine = new Engine(cx, [], () => {}); cx.spawn(cx => this.recount(cx, store.waiting(props().send.root))); }
   }
@@ -125,6 +125,7 @@ export class Menu {
     if (view) {
       const pick = (s, label, glyph, more) => ({ ...item(view.now === s.id ? "check" : glyph, label, () => store.setScope(view.root, s)), ...more });
       return [pick({ id: "all" }, T("All changes"), "layers"), pick({ id: "work" }, T("Not committed"), "square-pen"),
+        ...(view.base ? [pick({ id: "base" }, T("Compare with base"), "git-branch", { about: view.base })] : []),
         ...view.commits.map((c, i) => pick(c, c.title, "git-branch", { separated: i === 0, about: ago(c.at, Date.now()) }))];
     }
     if (trees) return trees.list.map(w => item(w.path === trees.root ? "check" : "git-branch", `${w.branch ?? T("no branch")} · ${base(w.path)}`, () => store.setTree(trees.home, w.path)));

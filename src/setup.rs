@@ -4,6 +4,24 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use std::{collections::HashSet, path::{Path, PathBuf}, process::Command, sync::LazyLock};
 
+const STILLGLASS: &[u8] = include_bytes!("stillglass.json");
+
+fn stillglass(app: &Path, install: bool) -> Result<()> {
+    use std::{fs, io::{ErrorKind, Write}};
+    let path = app.join("themes/stillglass.json");
+    if install {
+        fs::create_dir_all(path.parent().unwrap())?;
+        match fs::File::create_new(&path) {
+            Ok(mut file) => file.write_all(STILLGLASS)?,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(e.into()),
+        }
+    } else if fs::read(&path).is_ok_and(|v| v == STILLGLASS) {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
 /// Terminals of the right panel: as many and by the same names as in herdr/mods/kit/slots.js.
 const SLOTS: usize = 12;
 /// What only an editor reads.
@@ -220,6 +238,7 @@ pub fn setup(from: &Path, now: bool) -> Result<()> {
         } else { stop()?; }
     }
     mirror(from, &app.join("mods/kit"))?;
+    stillglass(&app, true)?;
     put(&kit, &layout)?;
     put(&file, &keys)?;
     println!("herdr-kit {1} is installed\n\nTurn it on:   {0} do layout.switch --name kit\nGo back:      {0} do layout.switch --name main\nLanguage:     ~/.local/bin/herdr-kitd lang en|ru|auto\nRemove:       ~/.local/bin/herdr-kitd remove", if abroad() { "herdr-app.exe" } else { "herdr-app" }, env!("CARGO_PKG_VERSION"));
@@ -238,6 +257,7 @@ pub fn remove(all: bool, now: bool) -> Result<()> {
         let r = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
         match r { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).with_context(|| format!("can't remove {}", p.display())), _ => Ok(()) }
     };
+    stillglass(&app, false)?;
     gone(app.join("layouts/kit.json"))?;
     // What Herdr remembers of the layout.
     gone(app.join("layouts/.state/kit.json"))?;
@@ -270,6 +290,20 @@ mod tests {
         json!({"id": "root", "type": "row", "preview": "x", "link_handlers": ["files", "kit"], "options": {"sidebar_button": {"default": "rail"}, "pane_gaps": {}, "helpers": {}}, "children": [
             {"id": "sidebar", "type": "column", "size": {"px": 200}, "children": [b("sidebar-top"), b("sidebar-lists"), b("sidebar-footer")]}, b("tabs"),
             {"id": "sheet", "type": "row", "children": [b("main"), {"id": "panel", "type": "column", "children": [{"id": "panel-body", "type": "stack", "children": [b("files"), b("changes")]}]}]}]})
+    }
+    #[test]
+    fn preserve_custom_theme_on_update_and_removal() {
+        let home = tempfile::tempdir().unwrap();
+        let app = home.path();
+        let file = app.join("themes/stillglass.json");
+        stillglass(app, true).unwrap();
+        assert_eq!(read(&file).unwrap()["ansi"].as_array().unwrap().len(), 16);
+        stillglass(app, false).unwrap();
+        assert!(!file.exists());
+        std::fs::write(&file, "custom").unwrap();
+        stillglass(app, true).unwrap();
+        stillglass(app, false).unwrap();
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "custom");
     }
     #[test]
     fn the_layout_is_herdrs_own_with_our_blocks() {

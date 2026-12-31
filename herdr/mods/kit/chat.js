@@ -1043,6 +1043,10 @@ export class Chat {
       .on_action("kit_copy_selection", (_e, cx) => copySelection(cx))
       .on_key_down((e, cx) => {
         if (!p || !this.focus.is_focused()) return;
+        if (this.menus.now === "orbit" && !p.working && !p.busy) {
+          this.picker.orbitKey(e.key, cx);
+          cx.stop_propagation(); cx.notify(); return;
+        }
         // A drag starting beside an answer leaves focus here, outside TextView.
         if (pressed(e, "copy")) return copySelection(cx);
         if (e.modifiers.platform || e.modifiers.control) return;
@@ -1128,6 +1132,8 @@ export class Chat {
 
   write(t, p) {
     const c = p.composer, s = p.state, working = p.working, agent = upNext(s) ?? p.agent, next = p.id === "new" ? null : handover(s, p.items), set = this.chosen(p), stop = working && !c.full, later = working && c.full && !p.edit && !next && !this.replies(p);
+    if (this.menus.now === "orbit" && (working || p.busy || agent !== "codex")) this.menus.now = null;
+    const family = p.id === "new" ? [] : this.chats.family(p.id);
     const list = this.notes(p), ready = c.full || list.length > 0;
     const button = h_flex().id("kit-go").size(30).ml(5).flex_none().items_center().justify_center().rounded(15).cursor_pointer()
       .bg(stop || ready ? t.solid : t.hover).text_color(stop || ready ? t.solid_foreground : t.dim).hover(s => s.opacity(0.85)).active(s => s.opacity(0.65))
@@ -1143,9 +1149,17 @@ export class Chat {
       width: this.wide, focused: this.lit, button, motion: this.motion,
       chips: list.length ? [chip(t, "kit-notes-chip", { name: T`Comments on the code: ${list.length}`, glyph: "comment" }, { drop: () => p.quiet(list) })] : [],
       left: [
+        ...(family.length ? [this.menus.menu(t, "family", [icon("agent", 14), String(family.length - 1)], {
+          about: T("Subagents"), width: 280, anchor: "bottom_left",
+          items: () => family.map((c, i) => this.menus.item(t, "kit-family-" + c.id, c.id === p.id,
+            i ? c.title || nameOf(c.agent) : T("Main agent"), null, () => {
+              if (p.id !== c.id) store.openChat({ chat: c.id, agent: c.agent, title: c.title, cwd: c.cwd, project: c.project, session: c.session });
+            }, mark(t, c.status === "idle" && c.going ? "waiting" : c.status), nameOf(c.agent))),
+        })] : []),
         iconButton(t, "kit-attach", "plus", T("Attach files"), (_e, cx) => this.attach(cx, p), 16).size(28).rounded(8),
       ],
-      right: [...(p.id === "new" || next ? [] : [this.ring(t, p, s)]), this.pickModel(t, p, set), ...swift],
+      right: [...(p.id === "new" || next ? [] : [this.ring(t, p, s)]), this.pickModel(t, p, set),
+        ...(agent === "codex" && !working && !p.busy ? [this.picker.orbit(t, set, agent === p.agent ? s?.actual_model : null, (cx, x) => this.choose(cx, p, x), this.focus)] : []), ...swift],
     });
   }
   /** How full the agent's memory is. */

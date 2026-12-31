@@ -1,5 +1,11 @@
 // Russian, by the English text in the code. Forms for 1, 2 and 5 are divided by "|"; "##" tells apart meanings that Russian says differently.
 export default {
+  "Main agent": "Основной агент",
+  "Worktrees above, threads grouped by status below": "Сверху ворктри, снизу треды по статусу",
+  "Compare with base": "Сравнить с базой",
+  "No changes against the base": "Нет отличий от базы",
+  "Animate planets": "Вращать планеты",
+  "Faster replies use more of your limit": "Быстрые ответы расходуют больше лимита",
   "Run tests": "Запуск тестов",
   "Search files": "Поиск по файлам",
   "Check changes": "Проверка изменений",

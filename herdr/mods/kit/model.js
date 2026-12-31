@@ -275,6 +275,7 @@ const PROJECTS = { mark: "folder", under: "threads", nest: "line", few: 5, unfol
 /** Starting points to compare; what is listed, heights, size and how long stay as they are. */
 export const LOOKS = [
   { id: "t3", name: "T3 Code", about: T("Cards: the project, the thread and its branch"), list: "threads", ...THREADS, row: "card", icon: "letters" },
+  { id: "bb-kit", name: "bb-kit", about: T("Worktrees above, threads grouped by status below"), list: "split", first: "projects", lower: "all", ...THREADS, ...PROJECTS, under: "trees", count: true, group: "status", calm: "line" },
   { id: "orca", name: "Orca", about: T("Projects with branches on top, all threads below"), list: "split", first: "projects", lower: "all", ...THREADS, ...PROJECTS, mark: "letters", under: "trees" },
   { id: "herdr", name: "Herdr", about: T("Projects on top, agents by urgency below"), list: "split", first: "projects", lower: "live", ...THREADS, row: "line", step: false, group: "status", ...PROJECTS, mark: "letters", under: "none" },
   { id: "focus", name: T("Attention"), about: T("What needs you is on top, the idle ones take one line"), list: "threads", ...THREADS, group: "status", calm: "line" },
