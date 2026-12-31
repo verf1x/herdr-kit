@@ -63,6 +63,7 @@ export class Files {
     this.search = InputState.new({ placeholder: T("Find a file or text") });
     this.search.on("change", (_e, cx) => { this.at = 0; cx.spawn(cx => this.look(cx)); cx.notify(); });
     this.search.on("submit", (_e, cx) => { this.pick(this.rows?.[this.at]); cx.notify(); });
+    this.destination = InputState.new({ placeholder: T("Path from the project root") });
     this.asks = store.files.reader();
     this.focus = cx.focus_handle();
     if (checking()) return;
@@ -397,7 +398,18 @@ export class Files {
     if (this.late && !this.repo.away) this.reread();
     const r = this.asks(r => r.find || !r.root || r.root === place.root);
     // A drawing can't make an editor or a scroll, and a spawned task starts at once: wait till it's over.
-    if (r?.find) cx.spawn(async cx => { await cx.sleep(1); if (this.doc) { this.draft?.leave(); this.leave(); store.setFileOpen(false); } this.search.set_value(""); this.found = null; this.search.focus(); cx.notify(); });
+    if (this.pending && this.pending.root !== place.root) this.pending = null;
+    if (r?.change) {
+      this.pending = r;
+      cx.spawn(async cx => {
+        await cx.sleep(1);
+        if (this.pending !== r) return;
+        this.destination.set_value(r.entry);
+        if (r.change === "move") this.destination.focus();
+        cx.notify();
+      });
+    }
+    else if (r?.find) cx.spawn(async cx => { await cx.sleep(1); if (this.doc) { this.draft?.leave(); this.leave(); store.setFileOpen(false); } this.search.set_value(""); this.found = null; this.search.focus(); cx.notify(); });
     else if (r) cx.spawn(async cx => { await cx.sleep(1); await this.come({ ...r, path: within(place.root, r.path) }); cx.notify(); });
     const d = this.doc, wide = d && this.width >= WIDE;
     return measured(hearRight(v_flex().id("kit-files")).size_full().min_h(0).text_size(13).text_color(t.foreground)
@@ -420,13 +432,42 @@ export class Files {
         .child(v_flex().w(SIDE).flex_none().min_h(0).border_l(1).border_color(t.border).children(this.browser(t, place)))]);
   }
 
+  confirmChange(t, x, unsaved) {
+    const move = x.change === "move";
+    const edited = path => [...unsaved].some(p => p === path || p.startsWith(path + "/"));
+    const dirty = edited(x.entry);
+    const apply = cx => {
+      if (dirty || x.busy || this.root !== x.root || this.pending !== x) return;
+      const target = this.destination.value();
+      if (move && (!target || target === x.entry)) return;
+      if (move && edited(target)) return store.say(T("Save your edits first"), target);
+      x.busy = true;
+      cx.spawn(async cx => {
+        try {
+          await this.engine.call("tree.change", { root: x.root, path: x.entry, action: x.change, target });
+          if (this.pending === x) this.pending = null;
+          if (x.root === this.root) this.reread();
+        } catch (e) { store.say(T("File operation failed"), wrong(e).why); }
+        x.busy = false; cx.notify();
+      });
+    };
+    return v_flex().flex_none().px(10).py(7).gap(6).text_size(12)
+      .child(div().truncate().tooltip(x.entry).child(x.entry))
+      .child(move ? Input.new(this.destination).w_full().h(28).text_color(t.foreground)
+        : div().text_color(t.blocked).child(T("Delete permanently? Only empty folders can be deleted.")))
+      .when(dirty, el => el.child(div().text_color(t.working).child(T("Save your edits first"))))
+      .child(h_flex().gap(6).child(action(t, "kit-tree-cancel", T("Cancel"), false, () => { if (!x.busy) this.pending = null; }))
+        .child(action(t, "kit-tree-confirm", move ? T("Move") : T("Delete"), true, apply).when(dirty || x.busy, el => el.opacity(0.45))));
+  }
+
   browser(t, place) {
     const marks = new Map((this.repo.data?.work ?? []).map(f => [f.path, f.m])), dirs = new Set();
     for (const p of marks.keys()) for (let d = parent(p); d; d = parent(d)) dirs.add(d);
     const unsaved = new Set([...[...this.docs.values()].filter(d => d.dirty), ...store.edits().filter(e => !this.docs.has(fullOf(e.root, e.path)))].filter(d => d.root === this.root).map(d => d.path));
-    const rows = this.rows = this.query && this.found
+    const available = this.query && this.found
       ? [...this.found.names.map(path => ({ path, name: base(path), about: parent(path) })), ...this.found.text.map(([path, line, text]) => ({ path, line, text }))]
       : this.tree();
+    const rows = this.rows = this.hideDots ? available.filter(r => !r.path.split("/").some(part => part.startsWith("."))) : available;
     if (this.query && this.found?.cut) rows.push({ more: true });
     const row = (r, i) => {
       if (r.more) return h_flex().h(ROW).pl(8).items_center().text_size(12).text_color(t.dim).child(T("There are more matches, narrow the search"));
@@ -435,7 +476,7 @@ export class Files {
         .when(Boolean(at), el => el.bg(t.selected)).hover(s => s.bg(t.hover))
         .drag_paths([`${this.root}/${r.path}`])
         .on_click((_e, cx) => { this.pick(r); cx.notify(); })
-        .on_mouse_down("right", menuFor({ path: fullOf(this.root, r.path), root: this.root, dir: Boolean(r.dir), line: r.line }))
+        .on_mouse_down("right", menuFor({ entry: r.path, path: fullOf(this.root, r.path), root: this.root, dir: Boolean(r.dir), line: r.line }))
         .children(r.line ? [
           div().flex_none().max_w(150).truncate().text_color(t.muted).child(`${base(r.path)}:${r.line}`),
           div().flex_1().min_w(0).truncate().font_family(codeFont().family).text_size(11.5).text_color(t.foreground).child(r.text),
@@ -450,6 +491,7 @@ export class Files {
     };
     return [
       h_flex().h(42).flex_none().px(14).gap(8).items_center().child(h_flex().flex_1().min_w(0).child(treeName(t, this.repo, place))).children([!this.doc && sendButton(t, place)].filter(Boolean)),
+      ...(this.pending ? [this.confirmChange(t, this.pending, unsaved)] : []),
       h_flex().h(30).mx(8).mb(6).px(8).gap(8).flex_none().items_center().rounded(7).bg(t.hover)
         .on_key_down((e, cx) => {
           const n = this.rows?.length ?? 0;
@@ -458,7 +500,8 @@ export class Files {
           else return;
           cx.stop_propagation(); cx.notify();
         })
-        .child(icon("search", 13).text_color(t.dim)).child(Input.new(this.search).flex_1().h(24).text_size(12.5).text_color(t.foreground)),
+        .child(icon("search", 13).text_color(t.dim)).child(Input.new(this.search).flex_1().h(24).text_size(12.5).text_color(t.foreground))
+        .child(action(t, "kit-dotfiles", T("Hidden files"), !this.hideDots, () => { this.hideDots = !this.hideDots; this.at = 0; this.view.reveal(0); })),
       rows.length ? this.view.render(rows.map(() => ROW), i => div().px(6).w_full().flex_none().child(row(rows[i], i)))
         : empty(t, this.error ?? this.engine.error ?? (this.query ? T("Nothing found") : this.listed ? T("The folder is empty") : this.repo.slow ? T("Loading…") : "")),
     ];

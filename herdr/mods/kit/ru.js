@@ -1,5 +1,16 @@
 // Russian, by the English text in the code. Forms for 1, 2 and 5 are divided by "|"; "##" tells apart meanings that Russian says differently.
 export default {
+  "Close tab": "Закрыть вкладку",
+  "Reopen tab": "Вернуть вкладку",
+  "Hidden files": "Скрытые",
+  "Mention in draft": "Упомянуть в черновике",
+  "Move or rename…": "Переместить или переименовать…",
+  "Delete permanently…": "Удалить безвозвратно…",
+  "Path from the project root": "Путь от корня проекта",
+  "Move": "Переместить",
+  "File operation failed": "Не удалось изменить файл",
+  "Delete permanently? Only empty folders can be deleted.": "Удалить безвозвратно? Удалить можно только пустую папку или файл.",
+  "Save your edits first": "Сначала сохраните правки",
   "Main agent": "Основной агент",
   "Worktrees above, threads grouped by status below": "Сверху ворктри, снизу треды по статусу",
   "Compare with base": "Сравнить с базой",

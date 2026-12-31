@@ -191,6 +191,10 @@ async fn handle(app: &Arc<App>, client: &Arc<Client>, mut v: Value) -> Result<Va
         "usage" => Ok(app.usage.read(&app.codex, &app.hub, 15_000).await),
         "usage.reset" => app.usage.reset(&app.codex, &app.hub).await,
         "root" => { let d = s("dir").to_owned(); Ok(json!({"top": git::top(Path::new(&d)).await, "project": history::project_of(&d)})) }
+        "tree.change" => {
+            let (path, action, target) = (s("path").to_owned(), s("action").to_owned(), s("target").to_owned());
+            off(move || files::change(&root, &path, &action, &target)).await.context(said!("Couldn't change the file or folder"))
+        }
         "tree" => { let d = list("dirs"); off(move || files::tree(&root, &d)).await.context(said!("Couldn't read the folder")) }
         "find" => { let q = s("q").to_owned(); off(move || Ok(json!(files::find(&root, &q)))).await }
         "grep" => { let q = s("q").to_owned(); off(move || files::grep(&root, &q)).await.context(said!("Couldn't search the files")) }

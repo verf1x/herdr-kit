@@ -8,6 +8,10 @@ How to use herdr-kit once it is [installed](../README.md#install). The keys name
 
 Open the sliders beside search and choose **bb-kit**. Projects and worktrees are above the divider. Threads below it are grouped by status. Drag the divider to resize both lists. The button next to attachments switches between the main chat and its open child threads.
 
+In this preset, the title bar keeps the chats you visit in each checkout. Drag tabs to reorder them. The cross hides a tab without stopping its agent. The undo arrow brings it back. The order lasts for this window.
+
+In **Files**, toggle **Hidden files** to include dotfiles. Right-click a tree entry to mention its full path in the draft or move it to a new path relative to the checkout. The destination folder must exist. Kit refuses to overwrite a file. Confirming deletion permanently removes a file or an empty folder.
+
 Choose **stillglass** in Herdr's theme picker in dark mode. Setup adds the palette without changing your selection or replacing a file of the same name. The theme uses native surfaces and terminal colors.
 
 With Codex selected, open **Orbit** beside the model while the agent is idle. Use the arrows or drag across the planet. The carousel shows the newest Luna, Terra, Sol and Astra in the available catalog and keeps other models separate. Click the center to see every version. Esc returns to the carousel, then to the draft. The circles set effort, the stars select an available faster speed and ∞ toggles rotation only. The regular menu still switches agents.

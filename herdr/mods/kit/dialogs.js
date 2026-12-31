@@ -135,7 +135,12 @@ export class Menu {
         { glyph: "chevron-left", label: T("Back"), action: cx => this.back(cx) },
         ...this.apps.map((app, i) => ({ ...item("open", app.name, () => store.fileAction(this.target.browser ? "browser" : "with", this.target, app)), separated: !i, about: app.first ? T("Default") : "" })),
       ];
-      return (file ? fileActions(file, store.revealed()) : linkActions(link, props().selected)).map(x => {
+      const tree = file?.entry ? [
+        ...(store.chatShown() ? [item("comment", T("Mention in draft"), () => store.words.post({ text: "@" + JSON.stringify(file.path) }))] : []),
+        item("square-pen", T("Move or rename…"), () => store.files.post({ ...file, change: "move" })),
+        item("x", T("Delete permanently…"), () => store.files.post({ ...file, change: "delete" })),
+      ] : [];
+      return tree.concat((file ? fileActions(file, store.revealed()) : linkActions(link, props().selected)).map(x => {
         if (x.id === "follow") return item(x.glyph, x.label, () => store.openLink(file.link));
         if (["with", "choose-browser", "choose-link"].includes(x.id)) {
           const forApp = x.id === "choose-link" ? { url: leads(file.link).page } : x.id === "choose-browser" ? { ...file, browser: true } : target;
@@ -143,7 +148,7 @@ export class Menu {
         }
         const row = x.value != null ? item(x.glyph, x.label, cx => cx.write_to_clipboard(x.value)) : item(x.glyph, x.label, () => store.fileAction(x.id, target));
         return { ...row, separated: x.separated };
-      });
+      }));
     }
     return [
       ...fresh(project.path),

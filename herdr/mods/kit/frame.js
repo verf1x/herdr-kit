@@ -2,6 +2,7 @@ import { nativeWindows } from "./platform.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, exec, nextCommand, panes, pickFolder, playSound, run, spaces, window } from "herdr";
+import { ThreadTabs } from "./thread-tabs.js";
 import { Chats } from "./chats.js";
 import { BIN, Engine } from "./engine.js";
 import { Folders } from "./folders.js";
@@ -21,7 +22,7 @@ import { icon, iconButton, programIcon, spinner } from "./ui.js";
 /** The thread on screen and the two panels beside it, in place of a tab strip. */
 export class Bar {
   constructor(cx) {
-    this.sessions = []; this.chats = new Chats();
+    this.sessions = []; this.chats = new Chats(); this.tabs = new ThreadTabs();
     const call = (op, args) => this.engine.call(op, args);
     this.engine = new Engine(cx, ["sessions", "chats", "projects"], (topic, d) => {
       if (topic === "chats") return this.told(d);
@@ -256,6 +257,47 @@ export class Bar {
     else if (id === "side") store.askSide();
     else store.showPanel(id, id !== "files" || store.fileOpen());
   }
+  threadTabs(t, o, rows) {
+    if (!o || lookId(store.look()) !== "bb-kit") return null;
+    const current = this.chats.list.find(c => c.id === o.chat);
+    const folder = o.new ? folderOf(store.draft()) : current?.cwd;
+    if (!folder || !this.chats.heard || (!o.new && !current?.open)) return null;
+    const { group, byId } = this.tabs.show(folder, current?.id, this.chats.list);
+    if (!group.ids.length && !group.closed.length) return null;
+    const visit = id => { if (byId.has(id)) store.goTo(byId.get(id), rows); };
+    const close = (id, cx) => {
+      const next = this.tabs.close(group, id);
+      if (current?.id === id) {
+        if (next) visit(next);
+        else store.openNew({ project: current.project ?? folder, tree: current.project === folder ? null : folder });
+      }
+      cx.notify();
+    };
+    return h_flex().flex_1().min_w(0).items_center().gap(3)
+      .child(h_flex().id("kit-chat-tabs").flex_1().min_w(0).items_center().gap(3).overflow_x_scroll()
+        .children(group.ids.map(id => {
+          const chat = byId.get(id), on = current?.id === id, title = chat.title || T("New thread");
+          return h_flex().id("kit-tab-" + id).h(28).max_w(175).flex_none().items_center().pl(7).gap(4).rounded(7)
+            .text_color(on ? t.foreground : t.muted).when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+            .cursor_pointer().tooltip(title)
+            .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.dragTab = id; })
+            .on_mouse_move((e, cx) => {
+              if (e.pressed_button !== "left") this.dragTab = null;
+              if (this.dragTab && id !== this.dragTab) { this.tabs.move(group, this.dragTab, id); cx.notify(); }
+            })
+            .on_mouse_up("left", () => { this.dragTab = null; })
+            .on_mouse_down("right", (_e, cx) => {
+              cx.stop_propagation();
+              const thread = rows.find(r => r.chat === id);
+              if (thread) store.openMenu({ thread });
+            })
+            .on_click(() => visit(id)).child(programIcon(t, chat, 12))
+            .child(div().min_w(0).truncate().child(title))
+            .child(iconButton(t, "kit-tab-close-" + id, "x", T("Close tab"), (_e, cx) => close(id, cx), 11));
+        })))
+      .when(Boolean(group.closed.length), el => el.child(iconButton(t, "kit-tab-back", "undo", T("Reopen tab"), () => visit(group.closed.at(-1)))));
+  }
+
   render(t, cx) {
     const sidebar = store.node("sidebar"), w = window();
     this.follow();
@@ -267,6 +309,7 @@ export class Bar {
     if (all.length) this.last = (all.find(r => r.focused) ?? all[0]).id;
     const o = store.chatShown() ? store.opened() : null;
     const r = o?.new ? { title: T("New thread"), project: store.draft().project } : this.mine(all) ?? (o && { ...o, kind: "past", title: o.title || T("New thread") });
+    const tabs = this.threadTabs(t, o, rows);
     const open = store.panelShown(), up = r?.parent && this.chats.list.find(c => c.id === r.parent);
     const lights = sidebar?.hidden && w?.platform === "macos" && !w.fullscreen ? 76 / zoom() : 0;
     const controls = captionMode(w, this.room), compact = controls === "compact";
@@ -294,9 +337,11 @@ export class Bar {
       .when(Boolean(sidebar?.hidden), el => el.child(iconButton(t, "kit-sidebar", "sidebar", T("Show the sidebar"), () => store.showSidebar(true), 15)))
       .child(h_flex().flex_1().min_w(0).gap(8).items_center().when(Boolean(controls), el => el.overflow_hidden()).text_size(13)
         .when(Boolean(r), el => el
+          .when(Boolean(tabs), el => el.child(tabs))
+          .when(!tabs, el => el
           .children(r.project ? [div().flex_none().max_w(200).truncate().text_color(t.muted).child(base(r.project)), div().flex_none().text_color(t.dim).child("/")] : [])
           .children(up ? [h_flex().id("kit-parent").flex_none().max_w(220).cursor_pointer().text_color(t.muted).hover(s => s.text_color(t.foreground)).tooltip(T("Open the parent thread")).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => store.goTo(up, rows)).child(div().min_w(0).truncate().child(only(up.title) || T("New thread"))), div().flex_none().text_color(t.dim).child("/")] : [])
-          .child(div().min_w(0).truncate().text_color(t.foreground).when(Boolean(r.session || r.chat), el => el.id("kit-title-menu").on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); store.openMenu({ thread: r }); })).child(r.title))
+          .child(div().min_w(0).truncate().text_color(t.foreground).when(Boolean(r.session || r.chat), el => el.id("kit-title-menu").on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); store.openMenu({ thread: r }); })).child(r.title)))
           .children([
             o?.new && r.project && iconButton(t, "kit-in-terminal", "terminal", T`${nameOf(store.lastAgent())} in a terminal`, () => this.inTerminal()),
             r.kind === "past" && r.session && !r.elsewhere && !busy(r) && iconButton(t, "kit-to-terminal", "terminal", T("Continue in a terminal"), () => store.please("terminal", r)),
